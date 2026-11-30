@@ -106,6 +106,13 @@ cannot parse. That is a parse error, so the whole bundle dies and the board rend
 black. CSS is lowered with Lightning CSS for the same reason. Read the comments in
 `vite.config.js` before raising either.
 
+## Running it on a photo frame
+
+[`frame-setup/`](frame-setup/) turns a cheap onn. digital photo frame into a prayer
+display: enable ADB in Frameo, plug in a USB cable, run one script. Nothing is flashed
+and nothing needs root, and a single `--undo` puts the frame back to a photo frame. See
+its [README](frame-setup/README.md).
+
 ## The setup wizard
 
 [`setup-app/`](setup-app/) is a second app in this repository: the phone-sized wizard an
