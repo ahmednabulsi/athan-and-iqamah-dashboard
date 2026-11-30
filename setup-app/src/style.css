@@ -1,0 +1,23 @@
+/* Design tokens carried over from the old setup/index.html, so the page reads as a
+   continuation of the same product, not a reskin. */
+:root {
+  --navy: #15396B;
+  --bg: #f4f6fa; --card: #fff; --ink: #111827; --muted: #6b7280;
+  --line: #e6e9ef; --accent: #1d6ef5; --ok: #0f9d58; --bad: #d93025;
+  --shadow: 0 1px 2px rgba(16,24,40,.04), 0 6px 20px rgba(16,24,40,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --card: #161b22; --ink: #e8eaed; --muted: #9aa4b2;
+    --line: #242b35; --accent: #5b9dff;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+#app { min-height: 100vh; }
+button, input { font: inherit; color: inherit; }

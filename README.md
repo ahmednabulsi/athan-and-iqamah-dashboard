@@ -24,6 +24,10 @@ http://localhost:5173/tv.html?mosque=https%3A%2F%2Fgetathan.com%2Fapi%2Fprayers.
 `mosque` is a URL-encoded prayer-times endpoint; `name` is the label shown on the board.
 Any mosque id from `https://getathan.com/api/mosques.php` works in place of `E5Av2wAX`.
 
+A mosque with no scraped feed can be driven by calculation instead: pass `lat`, `lng`
+and `calc_method` (`MWL` by default) and the board computes the times itself. `mid` is
+the bare mosque id, which the board uses to fetch that masjid's events.
+
 ### Layouts
 
 Swap `bg=` to try each one:
@@ -47,6 +51,10 @@ Swap `bg=` to try each one:
 | `time_format` | `12`, `24` | Clock format |
 | `lang` | `en`, `ar` | Board language; `ar` switches to the Arabic layout |
 | `dark_mode` | `auto`, `on`, `off` | Night mode |
+| `dark_start` | `maghrib_iqamah`, `maghrib_azaan`, `isha_azaan`, `isha_iqamah`, `sunset` | When night begins. Default `maghrib_iqamah` |
+| `dark_end` | `sunrise`, `fajr_azaan`, `fajr_iqamah` | When it ends. Default `sunrise`, not Fajr — the hall is still dark through the Fajr prayer |
+| `dark_start_offset`, `dark_end_offset` | minutes | Shift either edge of the night window |
+| `dark_brightness` | `0.3`…`1` | How far the board dims at night. Default `0.55` |
 | `hijri_offset` | `-2`…`2` | Shifts the Hijri date by days |
 | `show_seconds`, `show_hijri`, `show_sunrise`, `show_mosque` | `true`, `false` | Show or hide each element |
 | `countdown_sunrise` | `true`, `false` | Also count down to sunrise. Off by default: sunrise is not a prayer, so it gets a countdown but never an adhan screen |
@@ -55,6 +63,13 @@ Swap `bg=` to try each one:
 | `azkar_sabah_at` | minutes | Minutes *before* sunrise to start it; `0` means at sunrise. Default `15` |
 | `azkar_masaa` | `on` | Play Azkar Al-Masaa once a day in the afternoon. Same opt-in rule |
 | `azkar_masaa_at` | `asr30`, `maghrib30` | 30 min after the Asr adhan, or 30 min before the Maghrib adhan. Default `asr30` |
+| `focus_interval` | seconds | How long each screen holds before the board alternates; `0` pins one screen |
+| `countdown_for` | `athan`, `iqamah`, `both` | Which times get a full-screen countdown. Default `athan` |
+| `countdown_lead` | minutes, or `off` | How long before the time the countdown takes the screen. Default `1` |
+| `events_card` | `on`, `off` | The week's events card in the rotation |
+| `events_after` | minutes | How long after an athan the events screen may show, filling the gap before its iqamah. Default `10`; `0` turns it off |
+| `events_venue` | text | Show only events at this venue — two masjids sharing one feed are separated by it |
+| `adhan` | e.g. `adhan-egypt` | Which muezzin plays |
 | `<prayer>_trigger` | `off`, `azaan`, `iqamah` | When each prayer sounds (`fajr`, `dhuhr`, `asr`, `maghrib`, `isha`) |
 | `<prayer>_offset` | minutes | Minutes *before* iqamah, when the trigger is `iqamah` |
 | `<prayer>_azaan_offset` | minutes | Minutes *after* the adhan, when the trigger is `azaan` |
@@ -90,6 +105,13 @@ Chromium 83 — and anything newer leaves syntax in Vue's runtime that those eng
 cannot parse. That is a parse error, so the whole bundle dies and the board renders
 black. CSS is lowered with Lightning CSS for the same reason. Read the comments in
 `vite.config.js` before raising either.
+
+## The setup wizard
+
+[`setup-app/`](setup-app/) is a second app in this repository: the phone-sized wizard an
+installer uses to configure a display — masjid, layout, adhan, night mode. It is served
+by the display itself over the LAN rather than deployed to the web, and has its own
+[README](setup-app/README.md).
 
 ## License
 
