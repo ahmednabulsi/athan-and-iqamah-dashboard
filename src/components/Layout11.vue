@@ -33,7 +33,6 @@
     <!-- ── Background: fills the viewport, not just the 1280x800 stage ── -->
     <div class="l11-ground"></div>
     <div
-      v-if="screen !== 'night'"
       class="l11-bg night-dim"
       :class="{ 'night-tone': screen === 'adhan' || screen === 'final' }"
       :style="bgStyle"
@@ -43,8 +42,8 @@
     <!-- ── Stage: the design's own 1280 x 800 coordinate space ── -->
     <div class="l11-stage" :style="stageStyle">
 
-      <!-- ══════════ SCHEDULE / MAIN share the clock, weather and footer ══════════ -->
-      <template v-if="screen === 'schedule' || screen === 'main'">
+      <!-- ══════════ SCHEDULE ══════════ -->
+      <template v-if="screen === 'schedule'">
         <header class="clock">
           <div class="time">{{ clockText }}</div>   <!-- not .num: RTL must place ص/م left of the digits -->
           <div class="date">
@@ -69,7 +68,7 @@
         <img v-else-if="mosqueLogoSrc" class="l11-logo" :src="mosqueLogoSrc" alt="" />
 
         <!-- ── Schedule: five tiles ── -->
-        <section v-if="screen === 'schedule'" class="tiles">
+        <section class="tiles">
           <article
             v-for="p in prayerRows"
             :key="p.rowKey || p.key"
@@ -89,22 +88,7 @@
           </article>
         </section>
 
-        <!-- ── Main (focus): one next-prayer card ── -->
-        <section v-else-if="nextRow" class="card on next">
-          <div class="row">
-            <span class="name">{{ nextRow.name }}</span>
-            <span v-if="!nextRow.isJumuah" class="name num">{{ nextRow.adhan }}</span>
-          </div>
-          <div v-if="nextRow.speaker" class="khateeb">{{ nextRow.speaker }}</div>
-          <div class="when">{{ nextInText }}</div>
-          <hr>
-          <div class="row iq">
-            <span>{{ nextRow.isJumuah ? T.khutbahStartsAt : T.iqamah }}</span>
-            <span class="num">{{ nextRow.iqamah }}</span>
-          </div>
-        </section>
-
-        <p v-if="showSunrise && sunriseText" class="sun" :class="{ end: screen === 'main' }">
+        <p v-if="showSunrise && sunriseText" class="sun">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="ICON.sunrise" /></svg>
           <span>{{ T.sunrise }} <span class="num">{{ sunriseText }}</span></span>
         </p>
@@ -165,27 +149,45 @@
         </button>
       </template>
 
-      <!-- ══════════ NIGHT ══════════ -->
-      <div v-else class="night-inner">
-        <div class="bignum num">{{ nightClockText }}</div>
-        <div class="next-line">
-          {{ T.fajr }} <span class="num">{{ fajrText }}</span>
-          <template v-if="showSunrise && sunriseText">
-            · {{ T.sunrise }} <span class="num">{{ sunriseText }}</span>
-          </template>
-        </div>
-      </div>
-
     </div><!-- /l11-stage -->
+
+    <!-- The shared focus screen (FocusScreen.vue), alternating every focusIntervalSec
+         and holding all night pinned to Fajr. -->
+    <FocusScreen
+      :active="focusVisible"
+      :prayer="focusScreenPrayer"
+      :now="now"
+      :lang="lang"
+      :accent-color="accentColor"
+      :overlay-dark="darkMode || nightFocusActive"
+      :countdown="focusCountdown"
+      :pill-target="pillTarget"
+      :adhan-passed="adhanPassed"
+      :focus-bg="focusBg"
+      :focus-opacity="focusOpacity"
+      :focus-photo="focusPhoto"
+      :photo-image="bgImage"
+      :focus-oled="focusOled"
+      :focus-dim-default="focusDimDefault"
+      :focus-clock="focusClock"
+      :adhan-scale="adhanScale"
+      :iqamah-scale="iqamahScale"
+      :time-format="timeFormat"
+      :hijri-offset="hijriOffset"
+      :show-seconds="showSeconds"
+      :show-hijri="showHijri"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import FocusScreen from './FocusScreen.vue'
+import { useFocusScreen } from '../utils/focusScreen.js'
 import { boardPhase, resetRotation, restartRotationDwell } from '../utils/viewRotation.js'
 import { debugNow, clockOffsetMs, useDebugClock } from '../utils/debugClock.js'
 import { formatClock, formatHijriLocalized, getPrayerDateTime } from '../utils/prayerTime.js'
-import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt } from '../utils/jumuah.js'
+import { withJumuahRows, jumuahName, jumuahDate } from '../utils/jumuah.js'
 import { darken, hexToRgb, mixHex } from '../utils/colorAdjust.js'
 import { countdownKinds, countdownLeadMs, findNextEvent, countdownText }
   from '../utils/prayerCountdown.js'
@@ -224,6 +226,12 @@ const props = defineProps({
 
   // ── Screen rotation / adhan state ─────────────────────────────────────────
   focusIntervalSec: { type: Number, default: 30 },
+  focusBg:          { type: String,  default: '' },
+  focusOpacity:     { type: String,  default: '0.88' },
+  focusPhoto:       { type: Boolean, default: false },
+  focusOled:        { type: Boolean, default: false },
+  focusDimDefault:  { type: [Number, String], default: 1 },
+  focusClock:       { type: String,  default: 'digital' },
   isAthanPlaying:   { type: Boolean, default: false },
   isAthanMuted:     { type: Boolean, default: false },
   // Countdown screen: how many minutes ahead of the event it takes over
@@ -356,33 +364,43 @@ const prayerRows = computed(() => {
     isNext:  dhuhr.isNext && isNext,
   }))
 })
-const nextRow = computed(() =>
-  prayerRows.value.find(p => p.isNext) || prayerRows.value[0] || null
-)
-
 const sunriseText = computed(() => {
   const raw = props.prayerData?.sunrise
   if (!raw) return ''
   return fmtPrayer(getPrayerDateTime(raw, true, false, props.baseDate))
 })
-const fajrText = computed(() => fmtPrayer(prayerAt(props.prayerData, 'fajr', 'azaan')))
 
-/** Countdown shown on the focus card: to this prayer's adhan while it is still
- *  ahead, otherwise to its iqamah. */
-const nextInText = computed(() => {
-  const key = nextRow.value?.key
-  if (!key) return ''
-  const adhan  = prayerAt(props.prayerData, key, 'azaan')
-  const iqamah = prayerAt(props.prayerData, key, 'iqamah')
-  // A Jumu'ah session counts down to its khutbah, not to Dhuhr's iqamah.
-  const khutbah = nextRow.value?.isJumuah ? nextJumuahAt(props.jumuahPrayers, now.value) : null
-  const target = khutbah || (adhan && adhan > now.value ? adhan : iqamah)
-  if (!target) return ''
-  let secs = Math.round((target.getTime() - now.value.getTime()) / 1000)
-  if (secs < 0) secs += 86400
-  const h = Math.floor(secs / 3600)
-  const m = Math.floor((secs % 3600) / 60)
-  return T.value.in(h, m, secs % 60)
+// ── Focus screen (FocusScreen.vue) ─────────────────────────────────────────
+const {
+  nightFocusActive, adhanPassed, pillTarget, awaitingIqamah,
+  countdown: focusCountdown,
+} = useFocusScreen({
+  now:                    now,
+  prayerData:             () => props.prayerData,
+  todayPrayerData:        () => props.todayPrayerData,
+  nextPrayerKey:          () => props.nextPrayerKey,
+  jumuahPrayers:          () => props.jumuahPrayers,
+  nightFocusAfterIshaMin: () => props.nightAfterIshaMin,
+  countdownFor:           () => props.countdownFor,
+  darkMode:               () => props.darkMode,
+  baseDate:               () => props.baseDate,
+  focusIsJumuah:          () => !!focusRow.value?.isJumuah,
+})
+
+const focusKey = computed(() => (nightFocusActive.value ? 'fajr' : props.nextPrayerKey))
+const focusRow = computed(() =>
+  prayerRows.value.find(p => p.key === focusKey.value) || prayerRows.value[0] || null
+)
+const focusScreenPrayer = computed(() => {
+  const r = focusRow.value
+  if (!r) return null
+  return {
+    name:     r.name,
+    adhan:    r.adhan,
+    iqamah:   r.iqamah,
+    speaker:  r.speaker || '',
+    isJumuah: !!r.isJumuah,
+  }
 })
 
 // ── Screen state machine ────────────────────────────────────────────────────
@@ -433,21 +451,11 @@ const adhanActive = computed(() => {
   return now.value.getTime() - lastAdhan.value.at.getTime() < SILENT_ADHAN_MS
 })
 
-const nightActive = computed(() => {
-  const today = props.todayPrayerData || props.prayerData
-  const base  = new Date(now.value)
-  const ishaIqamah = prayerAt(today, 'isha', 'iqamah', base)
-  const fajrAzaan  = prayerAt(props.prayerData, 'fajr', 'azaan', base)
-  if (!ishaIqamah || !fajrAzaan) return false
-  const start = new Date(ishaIqamah.getTime() + Number(props.nightAfterIshaMin || 0) * 60_000)
-  return now.value >= start || now.value < fajrAzaan
-})
-
 const focusOn = computed(() => Number(props.focusIntervalSec) > 0)
 
-// A swipe parks the display on one screen. It overrides the night screen and the
+// A swipe parks the display on one screen. It overrides the night focus and the
 // schedule/focus alternation.
-const manualScreen = ref(null)   // null = automatic, else 'schedule' | 'main' | 'night'
+const manualView = ref(null)     // null = automatic, true = focus, false = schedule
 
 /** Identity of the interrupt currently on screen, so a dismissal applies to that
  *  one occurrence only and the next adhan/countdown still comes through. */
@@ -469,9 +477,13 @@ const screen = computed(() => {
     if (adhanActive.value) return 'adhan'
     if (finalActive.value) return 'final'
   }
-  if (manualScreen.value) return manualScreen.value
-  if (nightActive.value) return 'night'
-  return focusOn.value && showFocus.value ? 'main' : 'schedule'
+  return 'schedule'
+})
+
+const focusVisible = computed(() => {
+  if (!props.prayerData || screen.value !== 'schedule') return false
+  if (manualView.value !== null) return manualView.value
+  return nightFocusActive.value || awaitingIqamah.value || (focusOn.value && showFocus.value)
 })
 
 // ── Swipe to switch screens ─────────────────────────────────────────────────
@@ -479,16 +491,11 @@ const SWIPE_MIN_PX = 60          // shorter drags are taps or jitter
 const SWIPE_MAX_MS = 1500        // slow panels add dispatch latency
 const swipeStart = ref(null)
 
-/** Night: night <-> schedule. Day: schedule <-> main (the focus card). */
+/** Toggle between schedule and FocusScreen. */
 function toggleView() {
-  const current = screen.value
-  let next
-  if (current === 'night') next = 'schedule'
-  else if (nightActive.value) next = 'night'
-  else next = current === 'main' ? 'schedule' : 'main'
-
-  manualScreen.value = next
-  showFocus.value = next === 'main'     // keep the auto state in step
+  const next = !focusVisible.value
+  manualView.value = next
+  showFocus.value = next                // keep the auto state in step
   restartFocusTimer(false)              // restart the countdown, keep this screen
 }
 
@@ -503,7 +510,7 @@ function onPointerDown(e) {
 function dismissInterrupt() {
   dismissedInterrupt.value = interruptKey.value
   if (props.isAthanPlaying) emit('stop-athan')
-  manualScreen.value = null
+  manualView.value = null
   restartFocusTimer()
 }
 
@@ -521,7 +528,7 @@ function onPointerUp(e) {
 }
 
 // Hand control back to the automatic behaviour when night starts or ends.
-watch(nightActive, () => { manualScreen.value = null })
+watch(nightFocusActive, () => { manualView.value = null })
 
 /** The adhan screen always names an adhan; the countdown names whichever event it
  *  is actually running for, so the two have to be resolved separately. */
@@ -704,7 +711,7 @@ async function fetchWeather() {
  *  is handed back to the clock during the day; at night nothing alternates, so the
  *  swipe stands until the next one. */
 function onFocusTick() {
-  if (!nightActive.value) manualScreen.value = null
+  if (!nightFocusActive.value) manualView.value = null
   showFocus.value = boardPhase.value % 2 === 1
 }
 watch(boardPhase, onFocusTick)

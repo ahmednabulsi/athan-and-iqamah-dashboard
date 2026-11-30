@@ -12,7 +12,7 @@
   for them inline.
 -->
 <template>
-  <div class="ju-root" :style="groundStyle" :dir="dir">
+  <div class="ju-root" :style="groundStyle" :dir="dir" :class="`ju-n${Math.min(sessions.length, 4)}`">
     <header class="ju-head">
       <h2>{{ T.jumuah }}</h2>
       <span class="ju-date">{{ dateLabel }}</span>
@@ -32,7 +32,7 @@
           </span>
           <span v-if="s.speaker" class="ju-speaker">
             <span class="ju-speaker-label">{{ T.khateeb }}</span>
-            {{ s.speaker }}
+            <span class="ju-speaker-name">{{ s.speaker }}</span>
           </span>
         </span>
         <span class="ju-time">{{ s.time }}</span>
@@ -91,6 +91,11 @@ const line = computed(() => {
 const accentWash = computed(() => {
   const { r, g, b } = hexToRgb(props.accentColor)
   return `rgba(${r}, ${g}, ${b}, 0.13)`
+})
+/** The quiet card behind a session that is not the next one. */
+const cardWash = computed(() => {
+  const { r, g, b } = hexToRgb(themed.value ? ink.value : '#FFFFFF')
+  return `rgba(${r}, ${g}, ${b}, 0.06)`
 })
 /** Text that sits on the accent chip. */
 const onAccent = computed(() => (themed.value ? props.bgColor : '#0A0E13'))
@@ -159,35 +164,59 @@ useDebugClock(() => { now.value = debugNow() })
   white-space: nowrap;
 }
 
-.ju-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1.2vh; }
+/* ── The sessions ────────────────────────────────────────────────────────────
+   One or two sessions is the normal week, three is rare — so the type scales with
+   how many there are instead of being sized for the crowded case and then read as
+   small print from the back of the hall. Each session is a card that takes its
+   share of the height, so two of them fill the board instead of hugging the middle. */
+.ju-root { --ju-s: 1; }
+.ju-n1 { --ju-s: 1.3; }
+.ju-n2 { --ju-s: 1.24; }
+.ju-n3 { --ju-s: 1; }
+.ju-n4 { --ju-s: .84; }
+
+.ju-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.8vh;
+}
 .ju-item {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 2.4vw;
   align-items: center;
-  padding: 2vh 0;
-  border-top: 1px solid v-bind(line);
+  padding: 2.6vh 2.2vw;
+  border-radius: 1.6vh;
+  background: v-bind(cardWash);
+  box-shadow: inset 0 0 0 1px v-bind(line);
 }
-.ju-item:last-child { border-bottom: 1px solid v-bind(line); }
+/* Two or fewer: let the cards stretch into the space the list is not using. */
+.ju-n1 .ju-item { flex: 1; max-height: 46vh; }
+.ju-n2 .ju-item { flex: 1; max-height: 34vh; }
 
 /* The session people are actually waiting for carries the screen. */
 .ju-item.ju-next {
   background: v-bind(accentWash);
-  box-shadow: inset 0.35vw 0 0 0 v-bind(accentColor);
-  padding-left: 1.4vw;
-  border-radius: .6vh;
+  box-shadow: inset .55vw 0 0 0 v-bind(accentColor), inset 0 0 0 1px v-bind(line);
+  padding-left: 2.8vw;
 }
 [dir='rtl'] .ju-item.ju-next {
-  box-shadow: inset -0.35vw 0 0 0 v-bind(accentColor);
-  padding-left: 0;
-  padding-right: 1.4vw;
+  box-shadow: inset -.55vw 0 0 0 v-bind(accentColor), inset 0 0 0 1px v-bind(line);
+  padding-left: 2.2vw;
+  padding-right: 2.8vw;
 }
 
-.ju-body { min-width: 0; display: flex; flex-direction: column; gap: .8vh; }
+.ju-body { min-width: 0; display: flex; flex-direction: column; gap: 1vh; }
 .ju-label {
-  font-size: clamp(1.8rem, 5vh, 3.8rem);
+  font-size: clamp(1.9rem, calc(min(4.3vw, 7vh) * var(--ju-s)), 5.6rem);
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 .ju-chip {
   display: inline-block;
@@ -196,32 +225,41 @@ useDebugClock(() => { now.value = debugNow() })
   border-radius: 999px;
   background: v-bind(accentColor);
   color: v-bind(onAccent);
-  font-size: .42em;
+  font-size: .38em;
   font-weight: 800;
   letter-spacing: .14em;
-  vertical-align: .22em;
+  vertical-align: .26em;
 }
+/* The khateeb is the one thing people come to this slide for after the time:
+   the label steps back to a kicker and the name carries the line. */
 .ju-speaker {
-  font-size: clamp(1.4rem, 3.9vh, 2.9rem);
+  display: flex;
+  align-items: baseline;
+  gap: .9vw;
+  min-width: 0;
+  font-size: clamp(1.6rem, calc(min(3.7vw, 6vh) * var(--ju-s)), 4.6rem);
   font-weight: 600;
   color: v-bind(ink);
 }
+/* A long khateeb name wraps rather than being cut: the card has the height. */
+.ju-speaker-name { min-width: 0; overflow-wrap: anywhere; }
 .ju-speaker-label {
-  margin-inline-end: .8vw;
-  font-size: .55em;
-  font-weight: 700;
+  flex: none;
+  font-size: .46em;
+  font-weight: 800;
   letter-spacing: .14em;
   color: v-bind(accentInk);
 }
 
 .ju-time {
-  font-size: clamp(2.2rem, 6.4vh, 5rem);
+  font-size: clamp(2.2rem, calc(min(5.4vw, 8.6vh) * var(--ju-s)), 7rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: v-bind(accentInk);
   white-space: nowrap;
   direction: ltr;
   unicode-bidi: isolate;
+  line-height: 1;
 }
 
 .ju-foot {

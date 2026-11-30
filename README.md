@@ -51,6 +51,10 @@ Swap `bg=` to try each one:
 | `show_seconds`, `show_hijri`, `show_sunrise`, `show_mosque` | `true`, `false` | Show or hide each element |
 | `countdown_sunrise` | `true`, `false` | Also count down to sunrise. Off by default: sunrise is not a prayer, so it gets a countdown but never an adhan screen |
 | `prayer_alerts` | `true`, `false` | Whether the adhan plays at all |
+| `azkar_sabah` | `on` | Play Azkar Al-Sabah once a day around sunrise. Off unless asked: it is ~12 minutes of audio |
+| `azkar_sabah_at` | minutes | Minutes *before* sunrise to start it; `0` means at sunrise. Default `15` |
+| `azkar_masaa` | `on` | Play Azkar Al-Masaa once a day in the afternoon. Same opt-in rule |
+| `azkar_masaa_at` | `asr30`, `maghrib30` | 30 min after the Asr adhan, or 30 min before the Maghrib adhan. Default `asr30` |
 | `<prayer>_trigger` | `off`, `azaan`, `iqamah` | When each prayer sounds (`fajr`, `dhuhr`, `asr`, `maghrib`, `isha`) |
 | `<prayer>_offset` | minutes | Minutes *before* iqamah, when the trigger is `iqamah` |
 | `<prayer>_azaan_offset` | minutes | Minutes *after* the adhan, when the trigger is `azaan` |

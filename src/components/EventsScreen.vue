@@ -44,7 +44,9 @@
           <div class="ev-entries">
             <div v-for="(e, i) in day.items" :key="i" class="ev-entry">
               <div class="ev-etime">
-                {{ e.timeNum }}<small v-if="e.timePeriod">{{ e.timePeriod }}</small>
+                <span class="ev-etime-start">{{ e.timeNum
+                  }}<small v-if="e.timePeriod">{{ e.timePeriod }}</small></span>
+                <span v-if="e.endLabel" class="ev-etime-end">&ndash; {{ e.endLabel }}</span>
               </div>
               <div class="ev-ebody">
                 <div class="ev-ename">
@@ -66,7 +68,7 @@
             <span class="ev-dot"></span>{{ hero.featured ? T.featured : T.nextUp }} &middot; {{ hero.dayLong }}
           </div>
           <h2 class="ev-lead-title">{{ hero.title }}</h2>
-          <div class="ev-lead-when">{{ hero.time }}</div>
+          <div class="ev-lead-when">{{ hero.range }}</div>
           <div class="ev-lead-rule"></div>
           <div v-if="hero.venue" class="ev-lead-where">{{ hero.venue }}</div>
         </div>
@@ -81,7 +83,7 @@
             <div class="ev-mini-day">{{ e.isToday ? T.today : e.dayShort }}</div>
             <div>
               <div class="ev-mini-name">{{ e.title }}</div>
-              <div class="ev-mini-meta">{{ e.time }}<template v-if="e.venue"> &middot; {{ e.venue }}</template></div>
+              <div class="ev-mini-meta">{{ e.range }}<template v-if="e.venue"> &middot; {{ e.venue }}</template></div>
             </div>
           </div>
         </div>
@@ -97,7 +99,7 @@
       <h2 class="ev-sub">{{ T.todayTitle }}</h2>
       <ul class="ev-list ev-list-athan">
         <li v-for="(e, i) in todayItems" :key="i" class="ev-item" :class="{ 'ev-featured': e.featured }">
-          <span class="ev-time ev-time-lead">{{ e.time }}</span>
+          <span class="ev-time ev-time-lead">{{ e.range }}</span>
           <span class="ev-body">
             <span class="ev-title">
               <span v-if="e.featured" class="ev-badge">&#9733; {{ T.featured }}</span>
@@ -115,7 +117,7 @@
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { debugNow, useDebugClock } from '../utils/debugClock.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
-import { eventTime, sameDay } from '../utils/eventsFeed.js'
+import { eventEndTime, eventTime, eventTimeRange, splitMeridiem, sameDay } from '../utils/eventsFeed.js'
 import { mixHex, hexToRgb, readableOn, isOpaqueColor } from '../utils/colorAdjust.js'
 
 const props = defineProps({
@@ -206,9 +208,19 @@ const accentInk = computed(() =>
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 const splitTime = e => {
-  const full = eventTime(e, { hour12: hour12.value, locale: localeTag.value, allDayLabel: T.value.allDay })
-  const m = full.match(/^(.*?)\s*(AM|PM|ص|م)$/i)
-  return m ? { timeNum: m[1], timePeriod: m[2], time: full } : { timeNum: full, timePeriod: '', time: full }
+  const opts = { hour12: hour12.value, locale: localeTag.value, allDayLabel: T.value.allDay }
+  const full = eventTime(e, opts)
+  const { value, period } = splitMeridiem(full)
+  // `range` is "10:30 - 11:30 AM" where the feed gives an end, and just the start
+  // where it does not. The stacked bands face keeps the start as its big number and
+  // hangs `endLabel` underneath, so the time column still scans as one strong time.
+  return {
+    timeNum: value,
+    timePeriod: period,
+    time: full,
+    range: eventTimeRange(e, opts),
+    endLabel: eventEndTime(e, opts)
+  }
 }
 
 const shape = e => ({
@@ -359,16 +371,27 @@ useDebugClock(() => { now.value = debugNow() })
 }
 
 .ev-entries { display: flex; flex-direction: column; gap: 1.2vh; }
-.ev-entry { display: grid; grid-template-columns: 11vw 1fr; gap: 2vw; align-items: baseline; }
+/* The time column carries a range now - "10:30 AM" over "- 11:30 AM", each line
+   whole - which needs more room than a bare start time did. */
+.ev-entry { display: grid; grid-template-columns: 16vw 1fr; gap: 1.6vw; align-items: baseline; }
 .ev-etime {
-  font-size: clamp(1.9rem, 5.6vh, 3.6rem);
-  font-weight: 700; line-height: 1.05;
+  /* Smaller than the bare start time used to be: "10:30 AM" has to hold one line,
+     and at the old size the number alone filled the column. */
+  font-size: clamp(1.5rem, 4.4vh, 2.8rem);
+  font-weight: 700; line-height: 1.12;
   font-variant-numeric: tabular-nums;
   direction: ltr; unicode-bidi: isolate;
 }
+/* Start and end are a line each, both whole - the meridiem rides with its own time
+   rather than sitting on a line of its own, where it read as a third value. */
+.ev-etime-start, .ev-etime-end { display: block; white-space: nowrap; }
 .ev-etime small {
-  display: block;
-  font-size: .42em; font-weight: 600; letter-spacing: .1em;
+  font-size: .46em; font-weight: 600; letter-spacing: .06em;
+  margin-inline-start: .25em;
+  color: v-bind(muted);
+}
+.ev-etime-end {
+  font-size: .46em; font-weight: 600; letter-spacing: .06em;
   color: v-bind(muted);
 }
 .ev-ebody { min-width: 0; }
@@ -496,7 +519,9 @@ useDebugClock(() => { now.value = debugNow() })
   text-overflow: ellipsis;
 }
 .ev-time {
-  font-size: clamp(2rem, 5.8vh, 4.2rem);
+  /* A range is roughly twice the characters of a bare start time, so this face's
+     time column gives up some size to keep the event titles their room. */
+  font-size: clamp(1.5rem, 4.1vh, 2.9rem);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: v-bind(accentColor);
@@ -520,7 +545,7 @@ useDebugClock(() => { now.value = debugNow() })
 /* On the after-athan face the time leads the row instead of trailing it. */
 .ev-list-athan { flex: 0 0 auto; }
 .ev-list-athan .ev-item { grid-template-columns: auto 1fr; flex: 0 0 auto; padding: 1.6vh 0; }
-.ev-time-lead { min-width: 5.5em; }
+.ev-time-lead { min-width: 9.5em; }
 
 /* Arabic is cursive: the tracked-out Latin labels would pull the letterforms apart. */
 [dir='rtl'] .ev-range, [dir='rtl'] .ev-kicker, [dir='rtl'] .ev-kicker-athan,

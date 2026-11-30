@@ -312,6 +312,12 @@
       :mosque-name="mosqueName"
       :lang="l11Lang"
       :accent-color="l11Accent"
+      :focus-bg="l11Focus.bg"
+      :focus-opacity="l11Focus.opacity"
+      :focus-photo="l11Focus.photo"
+      :focus-oled="l11Focus.oled"
+      :focus-dim-default="l11Focus.dim"
+      :focus-clock="l11Focus.clock"
       :adhan-scale="l11AdhanScale"
       :iqamah-scale="l11IqamahScale"
       :card-style="l11CardStyle"
@@ -383,6 +389,8 @@
     />
 
     <audio ref="adhanAudioEl" src="./azan2.mp3" preload="auto" crossorigin="anonymous" />
+    <!-- Loaded on demand: 6.6MB, and most boards never enable it. -->
+    <audio ref="azkarAudioEl" preload="none" crossorigin="anonymous" />
     <audio ref="radioAudioEl" crossorigin="anonymous" preload="none" />
 
     <div
@@ -580,6 +588,26 @@ const countdownLead = ref(paramEndingWith('countdown_lead') || '1')
 // Opt-in: sunrise is not a prayer, so a board only counts down to it when asked.
 const countdownSunrise = ref(paramEndingWith('countdown_sunrise') === 'true')
 
+// Azkar Al-Sabah: the morning remembrance, played relative to sunrise. Off unless the
+// board asks for it - a hall that has not opted in must never start a 12-minute recitation
+// on its own. `azkar_sabah_at` is minutes BEFORE sunrise, so 0 means "at sunrise".
+const azkarSabahOn = paramEndingWith('azkar_sabah') === 'on'
+const azkarSabahLeadMin = (() => {
+  const n = Number(paramEndingWith('azkar_sabah_at') ?? 15)
+  return Number.isFinite(n) && n >= 0 ? n : 15
+})()
+const AZKAR_SABAH_SRC = './azkar-al-sabah.mp3'
+
+// Azkar Al-Masaa: the evening remembrance. Same opt-in rules as the morning one, but it
+// hangs off a prayer rather than sunrise - 'asr30' is 30 min after the Asr adhan,
+// 'maghrib30' is 30 min before the Maghrib adhan.
+const azkarMasaaOn = paramEndingWith('azkar_masaa') === 'on'
+const azkarMasaaAt = (() => {
+  const v = paramEndingWith('azkar_masaa_at')
+  return v === 'maghrib30' ? 'maghrib30' : 'asr30'
+})()
+const AZKAR_MASAA_SRC = './azkar-al-mesaa.mp3'
+
 // Masjid events. The week card joins the board's rotation; the after-athan screen
 // fills the gap between an athan and its iqamah. Both off-switchable per mosque.
 const eventsCard       = ref(paramEndingWith('events_card')  || 'on')
@@ -702,6 +730,7 @@ const l4Focus  = focusRef('l4',  '0.92')
 const l7Focus  = focusRef('l7',  '0.92')
 const l9Focus  = focusRef('l9',  '0.94')
 const l10Focus = focusRef('l10', '0.88')
+const l11Focus = focusRef('l11', '0.88')
 const texFocus = focusRef('tex', '0.88')
 
 const l1Photo  = photoRef('l1')
@@ -834,6 +863,7 @@ const debugOffsetMs = ref(0)
 const nowMs         = ref(Date.now())
 
 const adhanAudioEl  = ref(null)
+const azkarAudioEl  = ref(null)
 const radioAudioEl  = ref(null)
 const isAthanPlaying = ref(false)
 const isAthanMuted   = ref(false)
@@ -1185,14 +1215,18 @@ const slideSlotDue = computed(() =>
 )
 
 const eventsAvailable = computed(() => eventsCard.value !== 'off' && eventsThisWeek.value.length > 0)
-/** Once Asr is in, Jumu'ah is over for the week: the slide drops out of the
- *  rotation for the rest of the day (the schedule still lists the day's sessions). */
+/** Half an hour after the last khutbah begins, Jumu'ah is over for the week and the
+ *  slide drops out of the rotation for the rest of the day (the schedule still lists
+ *  the day's sessions). It used to hold until Asr, which left a board advertising
+ *  khateebs for hours after everyone had gone home. */
+const JUMUAH_SLIDE_TAIL_MS = 30 * 60 * 1000
 const jumuahAvailable = computed(() => {
   if (!isFriday.value || jumuahPrayers.value.length === 0) return false
-  const asr = activePrayerData.value
-    ? getPrayerDateTime(activePrayerData.value.asr_azaan, false, false, activePrayerBaseDate.value)
-    : null
-  return !asr || nowMs.value < asr.getTime()
+  const base = activePrayerBaseDate.value || new Date(nowMs.value)
+  const last = jumuahPrayers.value
+    .filter(p => p?.time)
+    .reduce((latest, p) => Math.max(latest, jumuahDate(p.time, base).getTime()), 0)
+  return !last || nowMs.value < last + JUMUAH_SLIDE_TAIL_MS
 })
 
 /** On Friday the Jumu'ah slide shares the slot with the week card, alternating so
@@ -1694,6 +1728,100 @@ function inQuietHours(now) {
   return start < end ? (mins >= start && mins < end) : (mins >= start || mins < end)
 }
 
+/**
+ * Azkar Al-Sabah, played once a day relative to sunrise.
+ *
+ * Independent of `prayer_alerts`: that switch governs the adhan, and a board may well want
+ * one without the other. Quiet hours still win - they exist to keep a hall silent, and the
+ * recitation is ~12 minutes of audio.
+ */
+let lastAzkarKey = null
+function checkAzkarSabah(now) {
+  if (!azkarSabahOn) return
+  if (isAthanPlaying.value) return            // never speak over the adhan
+  if (inQuietHours(now)) return
+  const raw = activePrayerData.value?.sunrise
+  if (!raw) return
+
+  // isFajr=true: the feed stores 12-hour times with no AM/PM, and the parser pushes a bare
+  // morning hour into the afternoon unless told it is a morning prayer. Same call the
+  // layouts use for sunrise.
+  const sunriseAt = getPrayerDateTime(raw, true, false, activePrayerBaseDate.value)
+  if (!sunriseAt) return
+
+  const at = new Date(sunriseAt.getTime() - azkarSabahLeadMin * 60 * 1000)
+  const diff = at.getTime() - now.getTime()
+  // Same tolerance and once-per-moment guard as the adhan: the tick is 1s, and a slow
+  // frame can miss an exact match.
+  const fireKey = 'azkar_' + at.getDate() + '_' + at.getHours() + '_' + at.getMinutes()
+  if (diff > -3000 && diff < 1000 && lastAzkarKey !== fireKey) {
+    lastAzkarKey = fireKey
+    playAzkar(AZKAR_SABAH_SRC)
+  }
+}
+
+/**
+ * Azkar Al-Masaa, hung off Asr or Maghrib rather than sunrise.
+ *
+ * Uses the adhan times, not iqamah: "30 minutes after Asr" means after the call, which is
+ * fixed, whereas iqamah is a scheduling choice that moves.
+ */
+let lastMasaaKey = null
+function checkAzkarMasaa(now) {
+  if (!azkarMasaaOn) return
+  if (isAthanPlaying.value) return
+  if (inQuietHours(now)) return
+  const data = activePrayerData.value
+  if (!data) return
+
+  let at = null
+  if (azkarMasaaAt === 'maghrib30') {
+    const maghrib = data.maghrib_azaan
+    if (!maghrib) return
+    const t = getPrayerDateTime(maghrib, false, false, activePrayerBaseDate.value)
+    if (t) at = new Date(t.getTime() - 30 * 60 * 1000)
+  } else {
+    const asr = data.asr_azaan
+    if (!asr) return
+    const t = getPrayerDateTime(asr, false, false, activePrayerBaseDate.value)
+    if (t) at = new Date(t.getTime() + 30 * 60 * 1000)
+  }
+  if (!at) return
+
+  const diff = at.getTime() - now.getTime()
+  const fireKey = 'masaa_' + at.getDate() + '_' + at.getHours() + '_' + at.getMinutes()
+  if (diff > -3000 && diff < 1000 && lastMasaaKey !== fireKey) {
+    lastMasaaKey = fireKey
+    playAzkar(AZKAR_MASAA_SRC)
+  }
+}
+
+async function playAzkar(src) {
+  const audio = azkarAudioEl.value
+  if (!audio) return
+  const radio = radioAudioEl.value
+  const radioWasPlaying = radio && !radio.paused && !!radio.src
+  if (radioWasPlaying) radio.pause()
+  const restoreRadio = () => { if (radioWasPlaying) radio?.play().catch(() => {}) }
+
+  try {
+    if (audioContext?.state === 'suspended') audioContext.resume()
+    audio.pause()
+    audio.muted = false
+    audio.volume = 1
+    // Always assign: morning and evening share one element, so a sticky src would
+    // play the wrong recitation for the rest of the day.
+    if (audio.getAttribute('src') !== src) audio.setAttribute('src', src)
+    try { audio.currentTime = 0 } catch (_) {}
+    audio.addEventListener('ended', restoreRadio, { once: true })
+    await fadeInAudio(audio)
+  } catch (e) {
+    console.warn('Azkar playback failed:', src, e)
+    audio.removeEventListener('ended', restoreRadio)
+    restoreRadio()
+  }
+}
+
 async function checkAlerts() {
   if (!prayerAlertsEnabled) return
   if (!activePrayerData.value) return
@@ -1918,6 +2046,11 @@ onMounted(async () => {
   clockInterval = setInterval(() => {
     nowMs.value = Date.now() + debugOffsetMs.value
     checkAlerts()
+    // nowMs rather than a fresh Date so the debug toolbar's time offset can drive it -
+    // a 12-minute recitation tied to sunrise is otherwise untestable without waiting
+    // for dawn. The offset is 0 in production.
+    checkAzkarSabah(new Date(nowMs.value))
+    checkAzkarMasaa(new Date(nowMs.value))
     const day = new Date().getDate()
     if (day !== lastRenderedDay) {
       lastRenderedDay = day

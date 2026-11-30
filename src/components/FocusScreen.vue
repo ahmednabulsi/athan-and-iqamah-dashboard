@@ -230,6 +230,19 @@ const timesWide = computed(() =>
   isWideTime(props.prayer?.adhan) || isWideTime(props.prayer?.iqamah)
 )
 
+/** Friday's two headline lines are free text, not times: "Sh. Abdul-Rahman Khan"
+ *  is twice the width of "Sh. Ali". One step down keeps a long one on a single
+ *  line without shrinking the short ones everybody else reads. Each line is
+ *  measured on its own — a long khateeb name is no reason to shrink the session. */
+const fitScale = text => {
+  const n = String(text || '').length
+  if (n > 26) return 0.72
+  if (n > 18) return 0.86
+  return 1
+}
+const nameScale    = computed(() => fitScale(props.prayer?.name))
+const speakerScale = computed(() => fitScale(props.prayer?.speaker))
+
 // ── Palette ─────────────────────────────────────────────────────────────────
 // The screen's own tokens, so every child reads one place and the light-scrim
 // variant only redefines a few values. The amber is the layout's accent lifted to
@@ -482,25 +495,35 @@ onUnmounted(() => { if (bedsideTimer) clearTimeout(bedsideTimer) })
   margin-top: 2px;
 }
 
+/* ── Jumu'ah ─────────────────────────────────────────────────────────────────
+   The Friday view carries one line less than a weekday (no adhan/iqamah pair), so
+   it used to sit in the middle of the board with a pool of empty space under it.
+   The khateeb and the khutbah time take that space: both are sized off the width
+   the way the weekday times are, with a vh guard so a short frame does not clip. */
 .fs-speaker {
-  font-size: clamp(40px, 6vh, 80px);
+  font-size: min(calc(5.4vw * v-bind(speakerScale)), 9.5vh);
   font-weight: 600;
+  line-height: 1.12;
   color: #E8D9BC;
-  margin-top: clamp(4px, 0.8vh, 10px);
+  margin-top: clamp(4px, 1.1vh, 14px);
+  /* Air under the khateeb, so the name reads as its own line and does not crowd
+     the countdown pill sitting right beneath it. */
+  margin-bottom: clamp(14px, 3.2vh, 40px);
   text-align: center;
+  max-width: 88vw;
 }
 
 .fs-khutbah-label {
-  font-size: clamp(22px, 2.4vw, 34px);
+  font-size: min(2.9vw, 4.4vh);
   font-weight: 600;
   letter-spacing: .2em;
   color: var(--fs-amber-soft);
-  margin-top: clamp(14px, 2.6vh, 34px);
+  margin-top: clamp(10px, 2.2vh, 30px);
 }
 
 .fs-khutbah-time {
   font-family: 'Inter', sans-serif;
-  font-size: calc(clamp(56px, 11vh, 150px) * v-bind(iqamahScale));
+  font-size: calc(min(14.5vw, 25vh) * v-bind(iqamahScale));
   font-weight: 700;
   line-height: 1.05;
   color: var(--fs-amber);
@@ -523,7 +546,19 @@ onUnmounted(() => { if (bedsideTimer) clearTimeout(bedsideTimer) })
   margin-bottom: clamp(14px, 2vh, 22px);
   color: var(--fs-fg);
 }
-.fs-name.is-jumuah { font-size: clamp(2.3rem, 4.2vw, 4.3rem); line-height: 1.1; }
+/* The session name is longer than a prayer name ("1st Jummah"), so it steps down
+   from the weekday hero — but only as far as the name still needs, and it shrinks
+   another notch when the khateeb's name is long. */
+.fs-name.is-jumuah {
+  font-size: min(calc(5.8vw * v-bind(nameScale)), 10vh);
+  line-height: 1.08;
+  /* The session name is the widest line on the screen and sits at the same height
+     as the date card in the corner: a notch down and a notch smaller keeps the two
+     from touching on a short board. */
+  margin-top: clamp(16px, 6vh, 44px);
+  margin-bottom: clamp(10px, 1.6vh, 18px);
+  max-width: 74vw;
+}
 
 /* ── Two-stage countdown pill ─────────────────────────────────────────────── */
 .fs-pill {

@@ -12,8 +12,17 @@
 
 const ENDPOINT = 'https://getathan.com/api/events.php'
 const CACHE_PREFIX = 'prayer_dash_events_'
-/** Events change on a human timescale; once every six hours is plenty. */
-export const EVENTS_TTL_MS = 6 * 60 * 60 * 1000
+/**
+ * How long a cached payload is used without asking the server again.
+ *
+ * Events themselves change on a human timescale, but *corrections* to them do not:
+ * when a feed goes out wrong (the MCA events were published 8h late until
+ * 2026-11-29), six hours is how long every wall display keeps showing the wrong
+ * thing after the server is fixed - and nobody walks over to reboot a prayer frame.
+ * Half an hour instead, which costs almost nothing on the wire: events.php sends an
+ * ETag and the fetch below revalidates, so an unchanged feed is a 304 with no body.
+ */
+export const EVENTS_TTL_MS = 30 * 60 * 1000
 
 /** The feed is keyed by mosque id. Fall back to the id embedded in the feed URL,
  *  which is where it lives when the board was opened from a plain ?mosque= link. */
@@ -130,4 +139,38 @@ export function upcoming(events, now, days = 7) {
 export function eventTime(event, { hour12 = true, locale = 'en-US', allDayLabel = 'All day' } = {}) {
   if (event.allDay) return allDayLabel
   return event.start.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', hour12 })
+}
+
+/** The meridiem ("AM"/"PM", or Arabic ص/م) split off the end of a formatted time,
+ *  so a range can state it once when both ends share it. */
+const MERIDIEM = /^(.*?)\s*(AM|PM|\u0635|\u0645)$/i
+
+export function splitMeridiem(formatted) {
+  const m = String(formatted).match(MERIDIEM)
+  return m ? { value: m[1], period: m[2] } : { value: formatted, period: '' }
+}
+
+/**
+ * "10:30 – 11:30 AM" — when an event says how long it runs, say so.
+ *
+ * The meridiem is stated once when both ends share it ("10:30 – 11:30 AM", not
+ * "10:30 AM – 11:30 AM") and twice when they do not ("11:15 AM – 1:30 PM"); in
+ * 24-hour format there is none either way. Falls back to the start alone when the
+ * feed gives no usable end - plenty of rows carry only a start, and an en dash
+ * trailing into nothing reads as a rendering fault.
+ */
+export function eventTimeRange(event, opts = {}) {
+  const start = eventTime(event, opts)
+  const end = eventEndTime(event, opts)
+  if (!end) return start
+  const a = splitMeridiem(start)
+  const b = splitMeridiem(end)
+  if (a.period && a.period === b.period) return `${a.value} \u2013 ${end}`
+  return `${start} \u2013 ${end}`
+}
+
+/** The formatted end time, or '' when the feed gives nothing usable to show. */
+export function eventEndTime(event, { hour12 = true, locale = 'en-US' } = {}) {
+  if (event.allDay || !event.end || !(event.end > event.start)) return ''
+  return event.end.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', hour12 })
 }
