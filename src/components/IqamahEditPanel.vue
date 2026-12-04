@@ -92,11 +92,13 @@
           </div>
         </div>
         <p class="hint">{{ kbdMode
-          ? 'Up / Down to change, Left / Right for hour or minute, OK to set.'
+          ? 'Up / Down to change. Left / Right moves to hour, minute, Cancel and Set. OK sets it.'
           : 'Hold an arrow to move faster.' }} Was {{ editing.was }}.</p>
         <div class="modalrow">
-          <button class="bar-btn ghost" tabindex="-1" @click.stop="stage = 'list'">Cancel</button>
-          <button class="bar-btn" tabindex="-1" @click.stop="commitTime">Set</button>
+          <button class="bar-btn ghost" :class="{ sel: kbdMode && col === 'cancel' }" tabindex="-1"
+            @click.stop="stage = 'list'">Cancel</button>
+          <button class="bar-btn" :class="{ sel: kbdMode && col === 'set' }" tabindex="-1"
+            @click.stop="commitTime">Set</button>
         </div>
       </div>
 
@@ -571,6 +573,7 @@ function back () {
 }
 
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+const TIME_STOPS = ['h', 'm', 'cancel', 'set']
 
 function onKey (e) {
   if (!stage.value) return
@@ -596,10 +599,21 @@ function onKey (e) {
   if (key === 'Escape') { back(); return }
 
   if (stage.value === 'time') {
-    if (dir === 'up') bump(col.value, 1)
-    else if (dir === 'down') bump(col.value, -1)
-    else if (dir) col.value = col.value === 'h' ? 'm' : 'h'
-    else if (ok) commitTime()
+    // Left / Right walk hour → minute → Cancel → Set. On the digits Up / Down
+    // change the value; on the buttons Up goes back to the digits.
+    const onButton = col.value === 'cancel' || col.value === 'set'
+    if (dir === 'left' || dir === 'right') {
+      const i = TIME_STOPS.indexOf(col.value) + (dir === 'right' ? 1 : -1)
+      col.value = TIME_STOPS[Math.max(0, Math.min(TIME_STOPS.length - 1, i))]
+    } else if (dir === 'up') {
+      if (onButton) col.value = col.value === 'cancel' ? 'h' : 'm'
+      else bump(col.value, 1)
+    } else if (dir === 'down') {
+      if (!onButton) bump(col.value, -1)
+    } else if (ok) {
+      if (col.value === 'cancel') stage.value = 'list'
+      else commitTime()
+    }
     return
   }
   if (stage.value === 'pin') {
@@ -816,6 +830,7 @@ onBeforeUnmount(() => {
 }
 .bar-btn.ghost { background: transparent; color: #f2efe6; border: 1px solid rgba(242, 239, 230, 0.35); }
 .bar-btn:disabled { opacity: 0.4; }
+.iqp.kbd .bar-btn.sel { outline: 0.5vmin solid var(--accent); outline-offset: 0.3vmin; }
 
 .iqp :focus { outline: none; }
 .iqp.kbd :focus { outline: 0.5vmin solid var(--accent); outline-offset: 0.3vmin; }
