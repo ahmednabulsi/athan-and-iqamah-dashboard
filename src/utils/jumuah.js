@@ -120,8 +120,13 @@ export async function loadJumuahPrayers(ctx) {
 /** Index of the session still ahead (the last one once they have all passed). */
 export function nextJumuahIndex(sessions, now = new Date()) {
   if (!sessions?.length) return -1
-  const i = sessions.findIndex(s => jumuahDate(s.time, now) >= now)
+  const i = upcomingJumuahIndex(sessions, now)
   return i === -1 ? sessions.length - 1 : i
+}
+
+/** Unlike a focus row, a schedule highlight needs a session still ahead. */
+export function upcomingJumuahIndex(sessions, now = new Date()) {
+  return (sessions || []).findIndex(s => jumuahDate(s.time, now) >= now)
 }
 
 /** A session's "12:15 PM" as a Date on `now`'s day. */

@@ -1,5 +1,6 @@
 <template>
-  <div class="l2-root" :dir="dir" :class="{ 'is-dark': darkMode }">
+  <div class="l2-root" :dir="dir" :class="{ 'is-dark': darkMode }"
+    @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="gesture = null">
     <PhotoBackdrop :image="photoImage" :repeat="photoRepeat" :text-color="textColor" />
 
     <!-- SLIDE 2: the shared focus screen (FocusScreen.vue), alternating with the
@@ -63,13 +64,13 @@
       </div>
 
       <!-- RIGHT -->
-      <div class="l2-right">
+      <div class="l2-right" :class="{ 'has-many-sessions': isFriday && jumuahPrayers.length > 2 }">
         <div class="l2-cards">
           <div class="l2-card l2-card-primary">
             <div class="l2-sub">{{ T.nextTitle }}</div>
-            <div class="l2-next-name">{{ nextPrayerName }}</div>
+            <div class="l2-next-name" :class="{ 'is-jumuah': nextKhutbah }">{{ nextPrayerName }}</div>
             <div class="l2-countdown">{{ countdown }}</div>
-            <div class="l2-sub">{{ T.remainingUntilIqamah }}</div>
+            <div class="l2-sub">{{ nextKhutbah ? T.untilKhutbah : T.remainingUntilIqamah }}</div>
           </div>
 
           <div class="l2-card l2-card-secondary">
@@ -114,7 +115,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { boardPhase, resetRotation } from '../utils/viewRotation.js'
+import { boardPhase, resetRotation, restartRotationDwell } from '../utils/viewRotation.js'
 import { debugNow, useDebugClock } from '../utils/debugClock.js'
 import PhotoBackdrop from './PhotoBackdrop.vue'
 import FocusScreen from './FocusScreen.vue'
@@ -122,8 +123,11 @@ import { useFocusScreen } from '../utils/focusScreen.js'
 import { formatClock, formatHijriLocalized, getPrayerDateTime, getNextPrayerDateTime } from '../utils/prayerTime.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
+import { jumuahName, nextJumuahAt, nextJumuahIndex } from '../utils/jumuah.js'
+import { isSwipe, swipeStart } from '../utils/swipe.js'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Optional background photo — see PhotoBackdrop.vue. '' keeps the color background.
   photoImage:   { type: String, default: '' },
   photoRepeat:  { type: [Boolean, String], default: false },
@@ -208,8 +212,8 @@ const PRAYERS = [
 ]
 
 const { lang, dir, T, localeTag, dateLocale } = useLayoutLang(props, {
-  en: { nextTitle: 'Next Prayer', remainingUntilIqamah: 'Remaining until Iqamah', islamicDate: 'Islamic Date' },
-  ar: { nextTitle: 'الصلاة القادمة', remainingUntilIqamah: 'المتبقي حتى الإقامة', islamicDate: 'التاريخ الهجري' },
+  en: { nextTitle: 'Next Prayer', remainingUntilIqamah: 'Remaining until Iqamah', untilKhutbah: 'Remaining until Khutbah', islamicDate: 'Islamic Date' },
+  ar: { nextTitle: 'الصلاة القادمة', remainingUntilIqamah: 'المتبقي حتى الإقامة', untilKhutbah: 'المتبقي حتى الخطبة', islamicDate: 'التاريخ الهجري' },
 })
 
 const hour12 = computed(() => props.timeFormat !== '24')
@@ -226,7 +230,16 @@ const prayers = computed(() =>
   }))
 )
 
+const nextKhutbah = computed(() =>
+  props.nextPrayerKey === 'dhuhr' ? nextJumuahAt(jumuahPrayers.value, now.value) : null
+)
+
 const nextPrayerName = computed(() => {
+  if (nextKhutbah.value) {
+    const sessions = jumuahPrayers.value
+    const index = nextJumuahIndex(sessions, now.value)
+    return jumuahName(sessions[index], { lang: lang.value, index, count: sessions.length, label: T.value.jumuah })
+  }
   const p = PRAYERS.find(x => x.key === props.nextPrayerKey)
   return p ? T.value[p.key] : '--'
 })
@@ -250,9 +263,9 @@ const countdown = computed(() => {
   const prayer = PRAYERS.find(p => p.key === props.nextPrayerKey)
   if (!prayer) return '--:--:--'
   const iqamahVal = props.prayerData[prayer.key + '_iqamah']
-  if (!iqamahVal) return '--:--:--'
-  const iqamahTime = getNextPrayerDateTime(iqamahVal, prayer.isFajr, prayer.isDhuhr, now.value)
-  const diff = iqamahTime - now.value
+  const target = nextKhutbah.value || (iqamahVal && getNextPrayerDateTime(iqamahVal, prayer.isFajr, prayer.isDhuhr, now.value))
+  if (!target) return '--:--:--'
+  const diff = target - now.value
   if (diff <= 0) return '00:00:00'
   const h = Math.floor(diff / 3600000)
   const m = Math.floor((diff % 3600000) / 60000)
@@ -283,6 +296,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -297,17 +311,40 @@ const focusScreenPrayer = computed(() => {
 })
 
 /** The screen is up on the alternation, all night, and from the adhan to the iqamah. */
-const focusVisible = computed(() =>
-  nightFocusActive.value || awaitingIqamah.value || showFocus.value
-)
+const manualView = ref(null)
+const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
+  return manualView.value ?? (nightFocusActive.value || awaitingIqamah.value || showFocus.value)
+})
 
 // The alternation runs on the board's shared rotation clock (utils/viewRotation.js),
 // so the events and Jumu'ah slides take their slot between two of these views rather
 // than cutting one of them short.
-watch(boardPhase, () => { showFocus.value = boardPhase.value % 2 === 1 })
+watch(boardPhase, () => {
+  if (!nightFocusActive.value) manualView.value = null
+  showFocus.value = boardPhase.value % 2 === 1
+})
+watch([nightFocusActive, awaitingIqamah], () => { manualView.value = null })
+
+let gesture = null
+function onPointerDown(event) {
+  gesture = swipeStart(event)
+}
+function onPointerUp(event) {
+  const start = gesture
+  gesture = null
+  if (isSwipe(start, event)) toggleView()
+}
+function toggleView() {
+  const next = !focusVisible.value
+  showFocus.value = next
+  restartRotationDwell(next)
+  manualView.value = next
+}
 
 // (Re)arm the focus-view toggle. focusIntervalSec <= 0 disables it.
 function restartFocusInterval() {
+  manualView.value = null
   showFocus.value = false
   resetRotation()
 }
@@ -324,11 +361,12 @@ onUnmounted(() => {
 })
 
 // Debug toolbar: follow its time travel, and its view swap where there is one.
-useDebugClock(() => { now.value = debugNow() })
+useDebugClock(() => { now.value = debugNow() }, toggleView)
 </script>
 
 <style scoped>
 .l2-root {
+  touch-action: none;
   position: fixed; inset: 0;
   background: linear-gradient(135deg, v-bind(bgColor), v-bind(surfaceColor));
   color: v-bind(textColor);
@@ -559,6 +597,18 @@ useDebugClock(() => { now.value = debugNow() })
 .l2-jumuah-speaker {
   color: v-bind(mutedTextColor);
   font-size: clamp(1rem, 1.8vh, 1.2rem);
+}
+
+.l2-right.has-many-sessions .l2-card {
+  padding: clamp(10px, 1.65vh, 20px);
+}
+.l2-right.has-many-sessions .l2-mosque-logo {
+  max-height: 5.5vh;
+  margin-bottom: 0.75vh;
+}
+.l2-right.has-many-sessions .l2-jumuah-speaker {
+  font-size: clamp(0.75rem, 1.5vh, 1rem);
+  line-height: 1.2;
 }
 
 .l2-jumuah-time {

@@ -43,6 +43,8 @@ Swap `bg=` to try each one:
 | `layout-9` | Wide Schedule |
 | `layout-10` | Calligraphy Gallery |
 | `layout-11` | Prayer Frame |
+| `layout-12` | Iqamah Board, a letter board of iqamah times in the mosque's own wording |
+| `layout-13` | Salah Stars, a prayer tracker for children |
 
 ### Useful parameters
 
@@ -79,6 +81,47 @@ Swap `bg=` to try each one:
 Each layout also takes its own colour and size parameters, prefixed by layout
 (`l4_accent`, `l9_tile_color`, `l11_adhan_scale`, and so on). The full set and the
 layouts' theme presets live in `tv-settings.json`, which the board fetches at runtime.
+
+### Iqamah Board (`layout-12`)
+
+The board's rows come from a board document saved with the mosque
+(`board.php?id=<mosque id>`, found from the `mosque` feed URL). Without one it shows
+the five iqamah times from the feed.
+
+| Parameter | Values | Effect |
+|---|---|---|
+| `l12_board_url` | URL | Read the board document from here instead |
+| `l12_board` | base64url JSON | An inline board document; how the setup wizard previews a draft |
+| `l12_lang` | `en`, `ar` | Board language |
+| `l12_theme` | `letterboard`, `light` | Default `letterboard` |
+| `l12_text_case` | `upper`, `normal` | Default `upper`; the board document's own setting wins |
+| `l12_accent`, `l12_title_color`, `l12_label_color`, `l12_time_color`, `l12_warn` | hex colour | Defaults `#f4e4b8`, `#ffffff`, `#f2efe6`, `#f2efe6`, `#e8402a` |
+| `l12_scale`, `l12_title_scale`, `l12_label_scale`, `l12_time_scale` | number | Size multipliers. Default `1` |
+| `l12_pad_top`, `l12_pad_left`, `l12_pad_right` | percent | Insets for a frame behind a bezel. Defaults `0`, `4`, `4` |
+| `l12_countdown_lead` | minutes | Iqamah countdown length; `0` turns it off. Default `1` |
+| `l12_silence_hold` | minutes | How long "Please silence your phone" holds. Default `1` |
+| `l12_drift` | pixels | Slow burn-in drift; `0` turns it off. Default `1` |
+| `l12_bg_image`, `l12_bg_dim` | URL, `0`…`100` | Optional photo behind the board, and how far it is dimmed. Default dim `65` |
+| `l12_rotation` | `true` | Let the events and Jumu'ah slides rotate in. Off by default |
+| `l12_frame_token` | token | Pairs the screen for editing; moved to localStorage and removed from the URL at once |
+| `l12_can_pair` | `true` | Set by the Android TV app, which can pair the screen itself |
+
+A paired screen can edit iqamah times, prayer names and Jumu'ah with the mosque's
+6-digit PIN. The editor works on every layout, not only the board. Names and Jumu'ah
+are saved in the mosque's board document, and every layout shows them: a renamed
+prayer replaces the layout's own name in every language, and the mosque's Jumu'ah list
+replaces the scraper feed's.
+
+### Salah Stars (`layout-13`)
+
+| Parameter | Values | Effect |
+|---|---|---|
+| `l13_lang` | `en`, `ar` | Language |
+| `l13_name` | text | The child's name, for the greeting |
+| `l13_rakah` | `true`, `false` | Show the rak'ah count rather than the iqamah time. Default `true` |
+| `l13_sound` | `true`, `false` | Tap and celebration chimes. Default `true` |
+| `l13_ground` | hex colour | Page background. Default `#131A35` |
+| `l13_dua_seconds` | seconds | How often the reminder line changes; `0` keeps the first one. Default `20` |
 
 `debug=1` is the quickest way to test prayer transitions — it lets you move the clock
 rather than waiting for a real adhan.

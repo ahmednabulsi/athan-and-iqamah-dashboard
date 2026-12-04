@@ -35,7 +35,13 @@
       <div class="l4-hero-card">
         <div class="l4-hero-label">{{ T.next }}</div>
         <div class="l4-hero-name" :class="{ 'is-jumuah': currentPrayer?.isJumuah }">{{ currentPrayer?.name }}</div>
-        <div class="l4-hero-times" :class="{ 'is-wide': heroTimesWide }">
+        <div v-if="currentPrayer?.isJumuah" class="l4-hero-times is-khutbah">
+          <div class="l4-htime">
+            <div class="l4-htime-label">{{ T.khutbahStartsAt }}</div>
+            <div class="l4-htime-val l4-gold">{{ currentPrayer.iqamah }}</div>
+          </div>
+        </div>
+        <div v-else class="l4-hero-times" :class="{ 'is-wide': heroTimesWide }">
           <div class="l4-htime">
             <div class="l4-htime-label">{{ T.adhan }}</div>
             <div class="l4-htime-val">{{ currentPrayer?.adhan }}</div>
@@ -89,9 +95,11 @@
           class="l4-jumuah-row"
           :class="{ active: s.isNext }"
         >
-          <div class="l4-jumuah-name">{{ s.name }}</div>
+          <div class="l4-jumuah-detail">
+            <div class="l4-jumuah-name">{{ s.name }}</div>
+            <div class="l4-jumuah-speaker" v-if="s.speaker">{{ s.speaker }}</div>
+          </div>
           <div class="l4-jumuah-time l4-gold">{{ s.time }}</div>
-          <div class="l4-jumuah-speaker" v-if="s.speaker">{{ s.speaker }}</div>
         </div>
       </div>
     </div>
@@ -162,13 +170,14 @@ import PhotoBackdrop from './PhotoBackdrop.vue'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { formatClock, formatHijriLocalized, getPrayerDateTime, getNextPrayerDateTime } from '../utils/prayerTime.js'
-import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, nextJumuahIndex } from '../utils/jumuah.js'
+import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, upcomingJumuahIndex } from '../utils/jumuah.js'
 import { contrastRatio, hexToRgb, mixHex, readableOn, resolveThemedColor, toRgba } from '../utils/colorAdjust.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
 import { useWeather, describeWeather } from '../utils/weather.js'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Focus-screen scrim: its color and how far it covers the board. Dark mode keeps
   // its own night palette regardless — see FocusScreen.vue.
   focusBg:      { type: String, default: '#000000' },
@@ -347,7 +356,7 @@ const sunriseTime = computed(() =>
  *  mosque the scraper does not cover — the card simply isn't there. */
 const jumuahSessions = computed(() => {
   const list = props.jumuahPrayers || []
-  const nextIdx = nextJumuahIndex(list, now.value)
+  const nextIdx = upcomingJumuahIndex(list, now.value)
   return list.map((s, i) => ({
     key:     `jumuah-${i}`,
     name:    jumuahName(s, { lang: lang.value, index: i, count: list.length, label: T.value.jumuah }),
@@ -385,6 +394,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -394,6 +404,7 @@ const {
 
 const manualView = ref(null)     // null = automatic, true = focus, false = grid
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return nightFocusActive.value || awaitingIqamah.value || showFocus.value
@@ -778,6 +789,11 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   color: v-bind(labelAccent);
 }
 .l4-jumuah-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: clamp(6px, 0.8vw, 12px);
+  align-items: center;
+  text-align: start;
   padding: clamp(4px, 0.6vh, 10px) clamp(6px, 0.8vw, 14px);
   border-radius: 8px;
 }
@@ -788,23 +804,27 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   font-size: clamp(13px, min(1.25vw, 1.9vh), 20px);
   font-weight: 600;
   color: v-bind(resolvedText);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .l4-jumuah-time {
   font-family: 'Inter', sans-serif;
   font-size: clamp(22px, min(2.4vw, 3.6vh), 44px);
   font-weight: 700;
   line-height: 1.1;
+  white-space: nowrap;
 }
 .l4-jumuah-speaker {
   font-size: clamp(11px, min(1.05vw, 1.6vh), 17px);
   color: v-bind(resolvedText);
   opacity: 0.75;
+  line-height: 1.2;
+  margin-top: 0.25em;
+}
+.l4-jumuah-name,
+.l4-jumuah-speaker {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .l4-hero-card {
@@ -838,9 +858,14 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 /* A session carries its venue in its name — "Jummah 2 - Rosewood Center" — which is
    four times the length of "Dhuhr". The focus screen already does this. */
 .l4-hero-name.is-jumuah {
-  font-size: calc(clamp(42px, 7vw, 96px) * 0.58);
+  font-size: clamp(27px, min(4.2vw, 5.45vh), 56px);
+  text-align: center;
   line-height: 1.1;
   letter-spacing: 1px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .l4-hero-times {
@@ -883,6 +908,9 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 }
 
 .l4-gold { color: v-bind(labelAccent); }
+.l4-hero-times.is-khutbah .l4-htime-val.l4-gold {
+  font-size: calc(clamp(44px, 12.5vh, 131px) * v-bind(iqamahScale));
+}
 
 .l4-countdown-label {
   font-size: 0.55em;
@@ -890,7 +918,13 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   text-transform: uppercase;
   opacity: 0.85;
 }
-.l4-countdown-num { display: inline-block; width: 9ch; text-align: start; }
+.l4-countdown-num {
+  display: inline-block;
+  flex: 0 0 8ch;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
 
 /* Sunrise sits under Fajr as a quieter row — it is the end of a window, not a prayer. */
 .l4-tile-sun {
@@ -904,7 +938,7 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: clamp(8px, 1vw, 18px);
+  gap: clamp(5px, 0.65vw, 11px);
   font-family: 'Inter', sans-serif;
   font-size: clamp(20px, 3.2vw, 42px);
   font-weight: 700;

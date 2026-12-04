@@ -112,7 +112,7 @@ const props = defineProps({
   textColor:   { type: String, default: '#FFFFFF' },
   accentColor: { type: String, default: '#E8A020' },
   bgColor:     { type: String, default: 'transparent' }, // 'transparent' keeps the photo
-  bgImage:     { type: String, default: 'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/bg-222.jpg' },
+  bgImage:     { type: String, default: '' },
   bgRepeat:    { type: [Boolean, String], default: false },
   adhanSize:   { type: String, default: '2.9em' },
   iqamahSize:  { type: String, default: '3.1em' },
@@ -375,6 +375,7 @@ useDebugClock(() => { now.value = debugNow() })
 .l5-root > .l5-backdrop { z-index: 0; }
 
 .l5-root {
+  touch-action: none;
   position: fixed;
   top: 50%;
   left: 50%;

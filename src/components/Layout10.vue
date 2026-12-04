@@ -34,8 +34,12 @@
     </main>
 
     <div class="l10-message">
-      <!-- <div class="l10-title">IT'S {{ currentPrayerName }} TIME</div> -->
       <div class="l10-prayer-list">
+        <div class="l10-prayer-columns">
+          <span></span>
+          <span>{{ T.adhan }}</span>
+          <span>{{ T.iqamah }}</span>
+        </div>
         <div
           v-for="p in prayerRows"
           :key="p.rowKey || p.key"
@@ -46,8 +50,14 @@
             {{ p.name }}
             <span class="l10-prayer-speaker" v-if="p.speaker">{{ p.speaker }}</span>
           </span>
-          <strong>{{ p.adhan }}</strong>
-          <strong>{{ p.iqamah }}</strong>
+          <strong v-if="p.isJumuah" class="l10-khutbah">
+            <small :dir="dir">{{ T.khutbah }}</small>
+            <span>{{ p.iqamah }}</span>
+          </strong>
+          <template v-else>
+            <strong>{{ p.adhan }}</strong>
+            <strong>{{ p.iqamah }}</strong>
+          </template>
         </div>
       </div>
     </div>
@@ -79,12 +89,12 @@
       :show-hijri="showHijri"
     />
 
-    <aside class="l10-orb">
+    <aside class="l10-orb" :class="{ 'is-jumuah': displayRow?.isJumuah }">
       <div class="l10-orb-current">
         <span>{{ currentPrayerName }}</span>
-        <small>{{ T.currentUntilIqamah }}</small>
+        <small v-if="!displayRow?.isJumuah">{{ T.currentUntilIqamah }}</small>
         <div class="l10-orb-speaker" v-if="displayRow?.speaker">{{ displayRow.speaker }}</div>
-        <div class="l10-orb-times">
+        <div class="l10-orb-times" :class="{ single: displayRow?.isJumuah }">
           <div v-if="displayRow?.isJumuah">
             <strong>{{ nextIqamahTime }}</strong>
             <small>{{ T.khutbahStartsAt }}</small>
@@ -123,6 +133,7 @@ import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Focus-screen scrim: its color and how far it covers the board. Dark mode keeps
   // its own night palette regardless — see FocusScreen.vue.
   focusBg:      { type: String, default: '#000000' },
@@ -195,8 +206,8 @@ const PRAYERS = [
 ]
 
 const { lang, dir, T, localeTag, dateLocale } = useLayoutLang(props, {
-  en: { currentUntilIqamah: 'CURRENT UNTIL IQAMAH' },
-  ar: { currentUntilIqamah: 'الحالية حتى الإقامة' },
+  en: { currentUntilIqamah: 'CURRENT UNTIL IQAMAH', khutbah: 'Khutbah' },
+  ar: { currentUntilIqamah: 'الحالية حتى الإقامة', khutbah: 'الخطبة' },
 })
 
 const NIGHT_BASE_FOR_ROOT = '#0c1018'
@@ -253,7 +264,7 @@ const displayRow = computed(() => {
 const currentPrayerName = computed(() =>
   displayRow.value ? String(displayRow.value.name).toUpperCase() : T.value[displayPrayer.value.key].toUpperCase()
 )
-const currentPrayerArabic = computed(() => displayRow.value?.speaker ? displayRow.value.name : displayPrayer.value.arabic)
+const currentPrayerArabic = computed(() => displayRow.value?.isJumuah ? 'الجمعة' : displayPrayer.value.arabic)
 const nextAdhanTime = computed(() => displayRow.value?.adhan ?? displayPrayerTime(prayerDateTime(displayPrayer.value, '_azaan')))
 const nextIqamahTime = computed(() => displayRow.value?.iqamah ?? displayPrayerTime(prayerDateTime(displayPrayer.value, '_iqamah')))
 const prayerRows = computed(() => {
@@ -348,6 +359,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -360,6 +372,7 @@ const {
 const manualView = ref(null)     // null = automatic, true = focus, false = rotating view
 
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return nightFocusActive.value || awaitingIqamah.value || showFocus.value
@@ -594,8 +607,24 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   grid-template-columns: minmax(0, 1fr) clamp(120px, 10vw, 190px);
 }
 
+.l10-prayer-columns,
 .l10-prayer-pill {
   grid-template-columns: minmax(125px, 1fr) clamp(95px, 7.5vw, 150px) clamp(95px, 7.5vw, 150px);
+}
+.l10-prayer-columns {
+  display: grid;
+  text-align: center;
+  color: v-bind(resolvedSecondary);
+  font-size: clamp(13px, 1.9vh, 25px);
+  font-weight: 700;
+}
+.l10-prayer-columns > span:not(:first-child) {
+  justify-self: center;
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  background: v-bind(resolvedSurface);
+}
+.l10-prayer-pill {
   font-size: calc(clamp(0.85rem, 2.75vh, 2.45rem) * v-bind(listScale));
 }
 
@@ -645,6 +674,18 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 
 .l10-prayer-pill strong:last-child {
   border-radius: 0 999px 999px 0;
+}
+
+.l10-khutbah {
+  grid-column: span 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+}
+.l10-khutbah small {
+  font-family: inherit;
+  font-size: 0.7em;
+  margin-right: 0.6em;
 }
 
 .l10-prayer-pill.active .l10-prayer-name {
@@ -743,6 +784,23 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   letter-spacing: 0;
   color: v-bind(resolvedPrimary);
 }
+.l10-orb.is-jumuah .l10-orb-current span {
+  font-size: calc(clamp(1.4rem, 3vw, 3.6rem) * v-bind(orbScale));
+  line-height: 1.07;
+}
+.l10-orb.is-jumuah .l10-orb-current span,
+.l10-orb-speaker {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.l10-orb-speaker {
+  color: v-bind(resolvedPrimary);
+  font-size: clamp(0.8rem, 1.6vw, 1.4rem);
+  line-height: 1.2;
+  margin-top: 0.5em;
+}
 
 .l10-orb-current > small,
 .l10-orb-times small {
@@ -765,6 +823,10 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+.l10-orb-times.single {
+  grid-template-columns: 1fr;
+  margin-top: clamp(10px, 2vh, 24px);
 }
 
 .l10-orb-times strong {
@@ -888,4 +950,7 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   direction: ltr;
   unicode-bidi: isolate;
 }
+[dir='rtl'] .l10-prayer-pill .l10-khutbah { direction: rtl; }
+[dir='rtl'] .l10-khutbah small { margin-right: 0; margin-left: 0.6em; }
+[dir='rtl'] .l10-khutbah span { direction: ltr; unicode-bidi: isolate; }
 </style>

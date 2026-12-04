@@ -3,6 +3,7 @@
     class="l3-root"
     :dir="dir"
     :class="{ 'l3-dark': darkMode, 'l3-faded': overlayVisible }"
+    :data-interrupt-swipe="athanScreenActive ? '' : null"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
     @pointercancel="swipeStart = null"
@@ -20,7 +21,7 @@
     <div class="l3-body">
 
       <!-- Left: next prayer focus -->
-      <div class="l3-left">
+      <div class="l3-left" :class="{ 'is-jumuah': currentPrayer?.isJumuah }">
         <div class="l3-next-label">{{ T.next }}</div>
         <div class="l3-next-name" :class="{ 'is-jumuah': currentPrayer?.isJumuah }">{{ currentPrayer?.name }}</div>
         <div class="l3-next-speaker" v-if="currentPrayer?.speaker">
@@ -28,7 +29,13 @@
           <span class="l3-speaker-name">{{ currentPrayer.speaker }}</span>
         </div>
         <div class="l3-ornament">◆</div>
-        <div class="l3-times">
+        <div v-if="currentPrayer?.isJumuah" class="l3-times l3-times-khutbah">
+          <div class="l3-time-block">
+            <div class="l3-time-label">{{ T.khutbahStartsAt }}</div>
+            <div class="l3-time-val l3-gold">{{ currentPrayer.iqamah }}</div>
+          </div>
+        </div>
+        <div v-else class="l3-times">
           <div class="l3-time-block">
             <div class="l3-time-label">{{ T.adhan }}</div>
             <div class="l3-time-val">{{ currentPrayer?.adhan }}</div>
@@ -59,16 +66,21 @@
           v-for="p in prayers"
           :key="p.rowKey"
           class="l3-row"
-          :class="{ active: nextPrayerKey === p.key && (!p.isJumuah || p.activeJumuah) }"
+          :class="{ active: nextPrayerKey === p.key && (!p.isJumuah || p.activeJumuah), 'is-jumuah': p.isJumuah }"
         >
           <div class="l3-row-inner">
-            <span class="l3-col-name" :class="{ 'l3-jumuah-name': p.isJumuah }">{{ p.name }}</span>
-            <span class="l3-col-time">{{ p.adhan }}</span>
-            <span class="l3-col-time l3-gold">{{ p.iqamah }}</span>
-          </div>
-          <div v-if="p.speaker" class="l3-speaker-line">
-            <span class="l3-speaker-label">{{ T.khateeb }}</span>
-            <span class="l3-speaker-name">{{ p.speaker }}</span>
+            <span v-if="p.isJumuah" class="l3-col-name l3-jumuah-name">
+              <span>{{ p.name }}</span>
+              <span v-if="p.speaker" class="l3-speaker-name">{{ p.speaker }}</span>
+            </span>
+            <span v-if="p.isJumuah" class="l3-col-time l3-gold l3-khutbah">
+              <small>{{ T.khutbah }}</small><bdi>{{ p.iqamah }}</bdi>
+            </span>
+            <template v-else>
+              <span class="l3-col-name">{{ p.name }}</span>
+              <span class="l3-col-time">{{ p.adhan }}</span>
+              <span class="l3-col-time l3-gold">{{ p.iqamah }}</span>
+            </template>
           </div>
           <div v-if="showSunrise && p.key === 'fajr' && sunriseTime" class="l3-sunrise-line">
             <span class="l3-col-name"></span>
@@ -107,6 +119,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { withPrayerNames } from '../utils/mosqueOverrides.js'
 import PhotoBackdrop from './PhotoBackdrop.vue'
 import { debugNow, useDebugClock } from '../utils/debugClock.js'
 import FocusScreen from './FocusScreen.vue'
@@ -117,6 +130,7 @@ import { clampCqi } from '../utils/cssUnits'
 import { boardPhase, resetRotation, restartRotationDwell } from '../utils/viewRotation.js'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Focus-screen scrim: its color and how far it covers the board. Dark mode keeps
   // its own night palette regardless — see the .l3-overlay-dark rules.
   focusBg:      { type: String, default: '#000000' },
@@ -220,7 +234,7 @@ const TEXT = {
   en: {
     next: 'NEXT PRAYER', adhan: 'Adhan', iqamah: 'Iqamah',
     adhanCaps: 'ADHAN', iqamahCaps: 'IQAMAH',
-    sunrise: 'Sunrise', jumuah: "Jumu'ah", khateeb: 'Khateeb', khutbahStartsAt: 'KHUTBAH STARTS AT', iqamahIn: 'IQAMAH IN', mute: 'Mute adhan', unmute: 'Unmute adhan',
+    sunrise: 'Sunrise', jumuah: "Jumu'ah", khateeb: 'Khateeb', khutbah: 'Khutbah', khutbahStartsAt: 'KHUTBAH STARTS AT', iqamahIn: 'IQAMAH IN', mute: 'Mute adhan', unmute: 'Unmute adhan',
     adhanIn: 'ADHAN IN', khutbahIn: 'KHUTBAH IN',
     mosqueLogo: 'Mosque logo',
     fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha',
@@ -228,7 +242,7 @@ const TEXT = {
   ar: {
     next: 'الصلاة القادمة', adhan: 'الأذان', iqamah: 'الإقامة',
     adhanCaps: 'الأذان', iqamahCaps: 'الإقامة',
-    sunrise: 'الشروق', jumuah: 'الجمعة', khateeb: 'الخطيب', khutbahStartsAt: 'تبدأ الخطبة', iqamahIn: 'الإقامة بعد', mute: 'كتم الأذان', unmute: 'تشغيل الأذان',
+    sunrise: 'الشروق', jumuah: 'الجمعة', khateeb: 'الخطيب', khutbah: 'الخطبة', khutbahStartsAt: 'تبدأ الخطبة', iqamahIn: 'الإقامة بعد', mute: 'كتم الأذان', unmute: 'تشغيل الأذان',
     adhanIn: 'الأذان بعد', khutbahIn: 'الخطبة بعد',
     mosqueLogo: 'شعار المسجد',
     fajr: 'الفجر', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء',
@@ -242,7 +256,7 @@ const ICON = {
 
 const lang = computed(() => (props.lang === 'ar' ? 'ar' : 'en'))
 const dir  = computed(() => (lang.value === 'ar' ? 'rtl' : 'ltr'))
-const T    = computed(() => TEXT[lang.value])
+const T    = computed(() => withPrayerNames(TEXT[lang.value]))
 // Latin digits even in Arabic. Bare prayer times stay in en-US because stripAmPm()
 // only removes a Latin AM/PM — an Arabic locale would leave a ص/م hanging off each one.
 const localeTag = computed(() => (lang.value === 'ar' ? 'ar-u-nu-latn' : 'en-US'))
@@ -366,6 +380,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -385,6 +400,7 @@ watch(() => props.isAthanPlaying, playing => { if (!playing) athanDismissed.valu
 const manualView = ref(null)     // null = automatic, true = focus, false = cards
 
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (athanScreenActive.value) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah — see below.
@@ -637,7 +653,14 @@ onUnmounted(() => clearInterval(clockInterval))
   line-height: 1;
   text-align: center;
 }
-.l3-next-name.is-jumuah { font-size: calc(clamp(36px, 6.75vw, 87px) * 0.55); line-height: 1.1; }
+.l3-next-name.is-jumuah {
+  font-size: clamp(24px, 4.45vh, 48px);
+  line-height: 1.1;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 
 .l3-ornament {
   font-size: clamp(16px, 2vh, 24px);
@@ -816,11 +839,35 @@ onUnmounted(() => clearInterval(clockInterval))
   display: block;
 }
 
-.l3-speaker-line {
-  display: flex;
-  align-items: baseline;
-  gap: clamp(8px, 1vw, 14px);
-  padding: 0 clamp(16px, 2vw, 28px) calc(clamp(8px, 1.2vh, 16px) * v-bind(rowFit));
+.l3-row .l3-jumuah-name {
+  min-width: 0;
+  padding-inline-end: 0.65em;
+}
+.l3-row .l3-jumuah-name > span { display: block; }
+.l3-row .l3-speaker-name {
+  font-size: clamp(12px, 2.05vh, 22px);
+  font-weight: 500;
+  margin-top: 0.2em;
+}
+.l3-row .l3-khutbah {
+  flex: 2.4;
+  white-space: nowrap;
+}
+.l3-khutbah small {
+  color: v-bind(accentColor);
+  font-size: 0.47em;
+  margin-right: 0.65em;
+}
+[dir='rtl'] .l3-khutbah small { margin-right: 0; margin-left: 0.65em; }
+.l3-times-khutbah .l3-time-label { text-align: center; font-size: clamp(15px, 2.35vh, 26px); }
+.l3-times-khutbah .l3-time-val { font-size: calc(clamp(44px, 9.6vh, 99px) * v-bind(iqamahScale)); }
+.l3-left.is-jumuah .l3-countdown { font-size: clamp(30px, 6.7vh, 64px); }
+.l3-left.is-jumuah .l3-next-speaker .l3-speaker-name {
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .l3-speaker-label {

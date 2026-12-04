@@ -21,7 +21,7 @@
     :dir="dir"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
-    @pointercancel="swipeStart = null"
+    @pointercancel="gesture = null"
   >
     <div class="pi-label">{{ eventLabel }}</div>
     <div class="pi-name">{{ eventPrayerName }}</div>
@@ -79,6 +79,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { debugNow, clockOffsetMs, useDebugClock } from '../utils/debugClock.js'
 import { getPrayerDateTime, formatClock } from '../utils/prayerTime.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
+import { isSwipe, swipeStart } from '../utils/swipe.js'
 import { countdownKinds, countdownLeadMs, findNextEvent, countdownText, PRAYER_ORDER, SUNRISE_KEY }
   from '../utils/prayerCountdown.js'
 
@@ -98,8 +99,7 @@ const props = defineProps({
   // Which screens this instance owns. Layout 3 draws its own athan takeover but has
   // no countdown of its own, so it takes ['countdown'] only.
   screens: { type: Array, default: () => ['countdown', 'athan'] },
-  /** Changes when the board is swiped, to undo a dismissal within the window. */
-  restoreToken: { type: Number, default: 0 },
+  portrait: Boolean,
 })
 
 const emit = defineEmits(['toggle-athan-mute', 'stop-athan'])
@@ -196,20 +196,28 @@ const interruptKey = computed(() => {
 })
 const dismissed = ref(null)
 watch(interruptKey, k => { if (k === null) dismissed.value = null })
-// Bumped by App.vue when the viewer swipes on the board: a dismissal is meant to
-// get out of the way, not to close the screen for the rest of its window.
-watch(() => props.restoreToken, () => { dismissed.value = null })
 
 const owns = kind => props.screens.includes(kind)
 
-const screen = computed(() => {
-  if (dismissed.value !== null && dismissed.value === interruptKey.value) return null
+const pendingScreen = computed(() => {
   // The athan still suppresses our countdown even when another component draws it,
   // so the two never stack on top of each other.
   if (athanActive.value) return owns('athan') ? 'athan' : null
   if (countdownActive.value && owns('countdown')) return 'countdown'
   return null
 })
+const interruptDismissed = computed(() =>
+  dismissed.value !== null && dismissed.value === interruptKey.value
+)
+const screen = computed(() => interruptDismissed.value ? null : pendingScreen.value)
+const countdownInProgress = computed(() => pendingScreen.value === 'countdown')
+const countdownDismissed = computed(() => countdownInProgress.value && interruptDismissed.value)
+
+function restoreCountdown() {
+  if (countdownDismissed.value) dismissed.value = null
+}
+
+defineExpose({ countdownInProgress, countdownDismissed, restoreCountdown })
 
 const eventKind = computed(() =>
   screen.value === 'athan' ? 'azaan' : (nextEvent.value?.kind || 'azaan')
@@ -263,24 +271,16 @@ const targetLine = computed(() => {
 })
 
 // ── Swipe to dismiss ────────────────────────────────────────────────────────
-const SWIPE_MIN_PX = 60
-const SWIPE_MAX_MS = 1500
-const swipeStart = ref(null)
+let gesture = null
 
 function onPointerDown(e) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  swipeStart.value = { x: e.clientX, y: e.clientY, t: Date.now() }
+  gesture = swipeStart(e)
 }
 
 function onPointerUp(e) {
-  const start = swipeStart.value
-  swipeStart.value = null
-  if (!start) return
-  const dx = e.clientX - start.x
-  const dy = e.clientY - start.y
-  if (Date.now() - start.t > SWIPE_MAX_MS) return
-  // Horizontal intent only, so a stray vertical drag doesn't dismiss the screen.
-  if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
+  const start = gesture
+  gesture = null
+  if (!isSwipe(start, e, props.portrait && screen.value === 'countdown')) return
   dismissed.value = interruptKey.value
   if (props.isAthanPlaying) emit('stop-athan')
 }

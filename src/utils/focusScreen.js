@@ -154,7 +154,15 @@ export function useFocusScreen(src) {
    *  to the cards: the countdown it has just switched to is the one the hall is
    *  waiting on. Only while the pill is actually counting to that iqamah — with
    *  "athan only" by day the board goes back to alternating. */
-  const awaitingIqamah = computed(() => adhanPassed.value && pillTarget.value === 'iqamah')
+  // With Focus turned off (focus interval 0) the board stays on its main view and
+  // does not jump to the focus screen for the wait either; the main view's own
+  // countdown already switches to the iqamah. The all-night hold has its own setting.
+  const focusOff = computed(() => {
+    const sec = get('focusIntervalSec')
+    return sec != null && Number(sec) <= 0
+  })
+  const awaitingIqamah = computed(() =>
+    !focusOff.value && adhanPassed.value && pillTarget.value === 'iqamah')
 
   /** The main view's own countdown. It names its target and switches with it: the
    *  adhan until it is called, then the iqamah. Unlike the pill this ignores

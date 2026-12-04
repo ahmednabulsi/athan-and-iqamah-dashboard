@@ -110,6 +110,7 @@
         </li>
       </ul>
     </template>
+    <div v-if="face === 'week' && nextPrayerSummary" class="ev-prayer">{{ nextPrayerSummary }}</div>
   </div>
 </template>
 
@@ -123,6 +124,7 @@ import { mixHex, hexToRgb, readableOn, isOpaqueColor } from '../utils/colorAdjus
 const props = defineProps({
   /** 'week' | 'afterAthan' | '' — App.vue decides which face is due. */
   face:        { type: String, default: '' },
+  nextPrayerSummary: { type: String, default: '' },
   events:      { type: Array,  default: () => [] },
   lang:        { type: String, default: 'en' },
   accentColor: { type: String, default: '#4FC3BD' },
@@ -332,6 +334,13 @@ useDebugClock(() => { now.value = debugNow() })
 /* The week faces fill the height; the after-athan face is a short block, so
    centre it rather than stranding it against the top edge. */
 .ev-root-athan { justify-content: center; gap: 1.4vh; }
+.ev-prayer {
+  margin-top: auto;
+  padding-top: .55em;
+  border-top: 1px solid v-bind(line);
+  font-size: clamp(1.1rem, 3vh, 2rem);
+  font-weight: 600;
+}
 
 .ev-head { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; }
 .ev-head h2 {
@@ -404,7 +413,7 @@ useDebugClock(() => { now.value = debugNow() })
 .ev-evenue { font-size: clamp(1.05rem, 3vh, 2.1rem); color: v-bind(muted); }
 .ev-star {
   display: inline-block;
-  margin-inline-end: .5em;
+  margin-right: .5em;
   padding: .1em .6em .16em;
   border-radius: 999px;
   border: .09em solid v-bind(accentInk);
@@ -412,6 +421,7 @@ useDebugClock(() => { now.value = debugNow() })
   font-size: .46em; font-weight: 700; letter-spacing: .14em;
   vertical-align: .22em; white-space: nowrap;
 }
+[dir='rtl'] .ev-star { margin-right: 0; margin-left: .5em; }
 
 /* ── B: spotlight ────────────────────────────────────────────────────────
    One event at a size that reads from the back of the hall; the rest of the

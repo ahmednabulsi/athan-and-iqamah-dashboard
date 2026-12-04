@@ -2,7 +2,7 @@
   <div
     class="tex-root"
     :dir="dir"
-    :class="{ 'is-dark': darkMode }"
+    :class="{ 'is-dark': darkMode, 'has-photo': !!bgImage && bgRepeat !== true && bgRepeat !== 'true' }"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
     @pointercancel="swipeStart = null"
@@ -15,22 +15,22 @@
 
     <div class="tex-main-container" :class="{ faded: focusVisible }">
       <div class="tex-left-panel">
-        <div class="tex-next-prayer-container">
+        <div ref="sidebarPrayer" class="tex-next-prayer-container" :class="{ 'is-jumuah': nextCard?.isJumuah }">
           <div class="tex-next-prayer-label">{{ T.next }}</div>
-          <div class="tex-next-prayer-name" :class="{ 'is-jumuah': nextCard?.isJumuah }">{{ nextPrayerName }}</div>
+          <div class="tex-next-prayer-name">{{ nextPrayerName }}</div>
           <div class="tex-next-speaker" v-if="nextCard?.speaker">{{ nextCard.speaker }}</div>
           <div class="tex-prayer-time-section" v-if="nextCard?.isJumuah">
             <div class="tex-pt-label">{{ T.khutbahStartsAt }}</div>
-            <div class="tex-next-iqamah-time">{{ nextIqamah }}</div>
+            <div class="tex-sidebar-time tex-next-iqamah-time"><span>{{ nextIqamah }}</span></div>
           </div>
           <template v-else>
             <div class="tex-prayer-time-section">
               <div class="tex-pt-label">{{ T.adhanCaps }}</div>
-              <div class="tex-next-athan-time">{{ nextAdhan }}</div>
+              <div class="tex-sidebar-time tex-next-athan-time"><span>{{ nextAdhan }}</span></div>
             </div>
             <div class="tex-prayer-time-section">
               <div class="tex-pt-label">{{ T.iqamahCaps }}</div>
-              <div class="tex-next-iqamah-time">{{ nextIqamah }}</div>
+              <div class="tex-sidebar-time tex-next-iqamah-time"><span>{{ nextIqamah }}</span></div>
             </div>
           </template>
         </div>
@@ -43,8 +43,10 @@
             class="tex-jumuah-row"
             :class="{ next: s.isNext }"
           >
-            <div class="tex-jumuah-name">{{ s.name }}</div>
-            <div class="tex-jumuah-speaker" v-if="s.speaker">{{ s.speaker }}</div>
+            <div class="tex-jumuah-detail">
+              <div class="tex-jumuah-name">{{ s.name }}</div>
+              <div class="tex-jumuah-speaker" v-if="s.speaker">{{ s.speaker }}</div>
+            </div>
             <div class="tex-jumuah-time">{{ s.time }}</div>
           </div>
         </div>
@@ -108,12 +110,13 @@ import PrayerGrid from './PrayerGrid.vue'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { formatClock, formatHijri, getPrayerDateTime } from '../utils/prayerTime.js'
-import { withJumuahRows, jumuahName, jumuahDate, nextJumuahIndex } from '../utils/jumuah.js'
-import { darken, hexToRgb, resolveThemedAny, resolveThemedColor, toRgba } from '../utils/colorAdjust.js'
+import { withJumuahRows, jumuahName, jumuahDate, upcomingJumuahIndex } from '../utils/jumuah.js'
+import { hexToRgb, mixHex, relativeLuminance, resolveThemedAny, resolveThemedColor, toRgba } from '../utils/colorAdjust.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   prayerData:     Object,
   // Always today's slice: the night window starts from *today's* Isha iqamah even
   // once the rest of the screen has rolled over to tomorrow's times.
@@ -206,16 +209,16 @@ const resolvedSidebarBg = computed(() =>
 const resolvedSidebarText = computed(() =>
   resolveThemedColor(props.sidebarTextColor, 'onPanel', props.darkMode)
 )
+const sidebarPhotoScrim = computed(() =>
+  relativeLuminance(resolvedSidebarText.value) > 0.5 ? 'rgba(0, 0, 0, 0.72)' : 'rgba(255, 255, 255, 0.8)'
+)
 const resolvedSidebarAccent = computed(() =>
   resolveThemedColor(props.sidebarAccentColor, 'accent', props.darkMode)
 )
 const resolvedPrimary = computed(() =>
   resolveThemedColor(props.primaryColor, 'accent', props.darkMode)
 )
-const resolvedPrimaryDark = computed(() => {
-  const base = props.darkMode ? resolvedPrimary.value : props.primaryColor
-  return darken(base, 0.82)
-})
+const resolvedNextCardBg = computed(() => mixHex(resolvedTileBg.value, resolvedPrimary.value, 0.16))
 const resolvedPrimaryGlow = computed(() =>
   toRgba(props.darkMode ? resolvedPrimary.value : props.primaryColor, props.darkMode ? 0.28 : 0.32)
 )
@@ -225,8 +228,6 @@ const resolvedPanelBorder = computed(() =>
 const resolvedPanelDivider = computed(() =>
   props.darkMode ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.1)',
 )
-const resolvedNextCardText = computed(() => '#ffffff')
-const resolvedNextCardTextMuted = computed(() => 'rgba(255, 255, 255, 0.75)')
 
 const showFocus   = ref(false)
 const { lang, dir, T, localeTag, dateLocale } = useLayoutLang(props)
@@ -271,6 +272,43 @@ const nextAdhan = computed(() => nextCard.value?.adhan ?? '--:--')
 
 const nextIqamah = computed(() => nextCard.value?.iqamah ?? '--:--')
 
+const sidebarPrayer = ref(null)
+let sidebarObserver
+let sidebarFitFrame = 0
+
+function fitSidebarTimes() {
+  if (!sidebarPrayer.value || sidebarFitFrame) return
+  sidebarFitFrame = requestAnimationFrame(() => {
+    sidebarFitFrame = 0
+    const panel = sidebarPrayer.value
+    if (!panel) return
+
+    // Measure the real glyphs at their requested sizes, including WebView text zoom.
+    // Batch style writes around the measurements so a clock tick never causes layout.
+    const times = [...panel.querySelectorAll('.tex-sidebar-time')]
+    for (const time of times) time.style.setProperty('--tex-fitted-size', 'var(--tex-time-size)')
+    const sizes = times.map(time => {
+      const width = time.firstElementChild.getBoundingClientRect().width
+      return {
+        time,
+        height: time.getBoundingClientRect().height,
+        scale: Math.min(1, Math.max(0, time.clientWidth - 6) / Math.max(1, width)),
+      }
+    })
+    const contentHeight = [...panel.children].reduce((height, child) => {
+      const style = getComputedStyle(child)
+      return height + child.getBoundingClientRect().height +
+        parseFloat(style.marginTop) + parseFloat(style.marginBottom)
+    }, 0)
+    const otherHeight = contentHeight - sizes.reduce((sum, size) => sum + size.height, 0)
+    const fittedHeight = sizes.reduce((sum, size) => sum + size.height * size.scale, 0)
+    const heightScale = Math.min(1, Math.max(0, panel.clientHeight - otherHeight - 12) / Math.max(1, fittedHeight))
+    for (const { time, scale } of sizes) {
+      time.style.setProperty('--tex-fitted-size', `calc(var(--tex-time-size) * ${scale * heightScale})`)
+    }
+  })
+}
+
 /** The five daily prayers — and the five cards in the grid. The grid is sized for
  *  exactly these: a mosque with three or four Jumu'ah sessions pushed seven or eight
  *  cards into it and the last ones ran off the panel, so the sessions get a block of
@@ -304,7 +342,7 @@ const prayerCards = computed(() =>
 /** Friday's sessions for the sidebar block. Empty on any other day. */
 const jumuahSessions = computed(() => {
   const list = props.jumuahPrayers || []
-  const nextIdx = nextJumuahIndex(list, nowTick.value)
+  const nextIdx = upcomingJumuahIndex(list, nowTick.value)
   return list.map((s, i) => ({
     key:     `jumuah-${i}`,
     name:    jumuahName(s, { lang: lang.value, index: i, count: list.length, label: T.value.jumuah }),
@@ -338,6 +376,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -350,6 +389,7 @@ const {
 const manualView = ref(null)     // null = automatic, true = focus, false = board
 
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return nightFocusActive.value || awaitingIqamah.value || showFocus.value
@@ -429,6 +469,10 @@ onMounted(() => {
   tick()
   clockInterval = setInterval(tick, 1000)
   restartFocusInterval()
+  sidebarObserver = new ResizeObserver(fitSidebarTimes)
+  sidebarObserver.observe(sidebarPrayer.value)
+  document.fonts?.addEventListener('loadingdone', fitSidebarTimes)
+  fitSidebarTimes()
 })
 
 // Re-arm (or stop) the focus toggle when the native control changes it.
@@ -436,9 +480,16 @@ watch(() => props.focusIntervalSec, restartFocusInterval)
 // currentTime/currentDate are refs filled by tick(), so a language switch needs a
 // repaint rather than waiting for the next one-second tick.
 watch(lang, () => tick())
+watch([
+  nextAdhan, nextIqamah, nextPrayerName, lang, () => nextCard.value?.speaker,
+  () => props.adhanScale, () => props.iqamahScale,
+], fitSidebarTimes, { flush: 'post' })
 
 onUnmounted(() => {
   clearInterval(clockInterval)
+  sidebarObserver?.disconnect()
+  document.fonts?.removeEventListener('loadingdone', fitSidebarTimes)
+  cancelAnimationFrame(sidebarFitFrame)
 })
 
 // Debug toolbar: follow its time travel, and its view swap where there is one.
@@ -505,17 +556,20 @@ useDebugClock(tick, toggleView)
 
 /* ── Sidebar ──────────────────────────────────────────────────────────────── */
 .tex-left-panel {
-  width: 35%;
+  flex: 0 0 35%;
   background: v-bind(resolvedSidebarBg);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding: clamp(24px, 4vh, 48px) clamp(20px, 3vw, 44px);
+  padding: clamp(18px, 3.5vh, 44px) clamp(16px, 2.4vw, 40px);
   border-right: 1px solid v-bind(resolvedPanelBorder);
   position: relative;
   overflow: hidden;
   height: 100vh;
   backdrop-filter: blur(10px);
+}
+.has-photo .tex-left-panel {
+  background: linear-gradient(v-bind(resolvedSidebarBg), v-bind(resolvedSidebarBg)), v-bind(sidebarPhotoScrim);
 }
 /* A single sheen down the panel: the sidebar is a slab of flat colour against a
    photograph, and the gradient gives it an edge to read as glass rather than a hole. */
@@ -529,8 +583,9 @@ useDebugClock(tick, toggleView)
 .tex-left-panel > * { position: relative; z-index: 1; }
 
 .tex-next-prayer-container {
-  flex: 1; display: flex; flex-direction: column; justify-content: space-evenly;
+  flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly;
 }
+.tex-next-prayer-container > * { flex-shrink: 0; }
 .tex-next-prayer-label {
   font-size: clamp(1rem, 2vh, 1.5rem); color: v-bind(resolvedSidebarAccent); font-weight: 800;
   letter-spacing: 5px; text-transform: uppercase;
@@ -540,32 +595,55 @@ useDebugClock(tick, toggleView)
   color: v-bind(resolvedPrimary); margin-bottom: clamp(8px, 1.4vh, 16px);
 }
 .tex-next-prayer-name {
-  font-size: clamp(4rem, 10vh, 10rem); font-weight: 800; text-transform: uppercase; line-height: 1; color: v-bind(resolvedSidebarText);
+  font-size: min(8.5vh, 4.1vw, 8rem); font-weight: 800; text-transform: uppercase; line-height: 1; color: v-bind(resolvedSidebarText);
 }
-.tex-next-prayer-name.is-jumuah { font-size: calc(clamp(4rem, 10vh, 10rem) * 0.55); line-height: 1.1; }
+.tex-next-prayer-container.is-jumuah .tex-next-prayer-name {
+  font-size: clamp(1.4rem, min(4vh, 3.1vw), 3.2rem);
+  line-height: 1.1;
+}
+.tex-next-prayer-container.is-jumuah .tex-next-speaker {
+  font-size: clamp(1rem, 2.65vh, 2rem);
+  margin-bottom: 0;
+}
+.tex-next-prayer-container.is-jumuah .tex-next-prayer-name,
+.tex-next-prayer-container.is-jumuah .tex-next-speaker {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .tex-prayer-time-section {
   padding-top: clamp(14px, 2vh, 24px);
   border-top: 1px solid v-bind(resolvedPanelDivider);
 }
 .tex-pt-label {
-  font-size: clamp(1.5rem, 2vh, 1.5rem); color: v-bind(resolvedSidebarAccent); font-weight: 800;
+  font-size: min(2.7vh, 1.9vw, 1.5rem); color: v-bind(resolvedSidebarAccent); font-weight: 800;
   letter-spacing: 3px; text-transform: uppercase; margin-bottom: clamp(4px, 0.8vh, 8px);
 }
-.tex-next-athan-time  { font-size: calc(clamp(3.5rem, 16vh, 9rem) * v-bind(adhanScale)); font-weight: 700; line-height: 1; color: v-bind(resolvedSidebarText); }
-.tex-next-iqamah-time { font-size: calc(clamp(3.5rem, 16vh, 9rem) * v-bind(iqamahScale)); font-weight: 900; color: v-bind(resolvedSidebarAccent); line-height: 1; }
+.tex-sidebar-time {
+  font-size: var(--tex-fitted-size, min(var(--tex-time-size), 7.4vw));
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tex-sidebar-time span { display: inline-block; }
+.tex-next-athan-time  { --tex-time-size: calc(min(22vh, 14rem) * v-bind(adhanScale)); font-weight: 700; color: v-bind(resolvedSidebarText); }
+.tex-next-iqamah-time { --tex-time-size: calc(min(22vh, 14rem) * v-bind(iqamahScale)); font-weight: 900; color: v-bind(resolvedSidebarAccent); }
 
 /* ── RIGHT PANEL ── */
 .tex-right-panel {
-  width: 64%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
   align-items: center;
-  padding: clamp(18px, 3vh, 28px) clamp(18px, 2.5vw, 34px);
+  padding: clamp(18px, 3vh, 28px) clamp(12px, 1.8vw, 30px);
   position: relative;
   overflow: hidden;
 }
 .tex-clock-container {
+  max-width: 100%;
   text-align: center;
   background: v-bind(resolvedTileBg);
   border-radius: 10px;
@@ -579,47 +657,51 @@ useDebugClock(tick, toggleView)
 }
 
 .tex-current-time {
-  font-size: clamp(3.6rem, 11.5vh, 9rem); font-weight: 800;
+  font-size: min(10.5vh, 6.5vw, 8rem); font-weight: 800;
   letter-spacing: -2px; line-height: 1; margin: 0; color: v-bind(resolvedTileText);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .tex-current-date { font-size: clamp(1.9rem, 2.5vh, 2rem); color: v-bind(resolvedTileText); letter-spacing: 1px; margin-top: 8px; }
 .tex-current-hijri { font-size: clamp(1.5rem, 3vh, 2.4rem); font-weight: 600; color: v-bind(resolvedTileText); margin-top: 4px; font-family: 'Tajawal', sans-serif; }
 
 /* ── PRAYER GRID (shared markup from PrayerGrid.vue) ── */
-.tex-root .prayer-grid { display: flex; justify-content: space-between; width: 100%; gap: clamp(8px, 1vw, 16px); }
+.tex-root .prayer-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+  gap: clamp(5px, 0.75vw, 12px);
+}
 .tex-root .prayer-card {
-  flex: 1; text-align: center; padding: clamp(16px, 2.5vh, 28px) clamp(12px, 1.5vw, 18px);
+  min-width: 0; text-align: center; padding: clamp(14px, 2.2vh, 26px) clamp(4px, 0.55vw, 12px);
   background: v-bind(resolvedTileBg) !important;
   border-radius: clamp(14px, 2vh, 20px);
   border: 1px solid v-bind(resolvedPanelBorder);
-  transition: transform 0.35s ease, box-shadow 0.35s ease, border-color 0.35s ease;
+  transition: box-shadow 0.35s ease, border-color 0.35s ease;
 }
 .tex-root .prayer-card.next {
-  background: linear-gradient(180deg, v-bind(resolvedPrimary) 0%, v-bind(resolvedPrimaryDark) 100%);
-  transform: scale(1.08);
-  box-shadow: 0 18px 40px v-bind(resolvedPrimaryGlow) !important;
-  border-color: transparent;
+  background: v-bind(resolvedNextCardBg) !important;
+  transform: none;
+  box-shadow: 0 8px 20px v-bind(resolvedPrimaryGlow) !important;
+  border-color: v-bind(resolvedPrimary);
 }
 .tex-root .prayer-name {
-  font-size: clamp(1.1rem, 2.5vh, 1.8rem); font-weight: 700; text-transform: uppercase;
+  font-size: min(2.5vh, 1.35vw, 1.8rem); font-weight: 700; text-transform: uppercase;
   color: v-bind(resolvedTileTextMuted) !important; letter-spacing: 1px; margin-bottom: clamp(6px, 1.2vh, 12px);
 }
-.tex-root .prayer-card.next .prayer-name { color: v-bind(resolvedNextCardTextMuted); }
 .tex-root .prayer-speaker {
   font-size: clamp(0.75rem, 1.6vh, 1.05rem); font-weight: 600; line-height: 1.2;
   color: v-bind(resolvedTileTextMuted) !important;
   margin-top: calc(-1 * clamp(2px, 0.6vh, 7px)); margin-bottom: clamp(6px, 1.1vh, 11px);
 }
-.tex-root .prayer-time { font-size: calc(clamp(1.8rem, 4.5vh, 3.5rem) * v-bind(adhanScale)); font-weight: 800;
+.tex-root .prayer-time,
+.tex-root .iqamah-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tex-root .prayer-time { font-size: min(calc(min(3.85vh, 3.5rem) * v-bind(adhanScale)), 2.55vw); font-weight: 800;
   color: v-bind(resolvedTileText) !important; line-height: 1; }
-.tex-root .prayer-card.next .prayer-time { color: v-bind(resolvedNextCardText); }
 .tex-root .time-label {
   font-size: clamp(0.85rem, 1.8vh, 1.2rem); color: v-bind(resolvedTileText) !important; letter-spacing: 1.5px;
   text-transform: uppercase; margin-top: clamp(8px, 1.2vh, 14px); margin-bottom: 4px;
 }
-.tex-root .prayer-card.next .time-label { color: v-bind(resolvedNextCardTextMuted); }
-.tex-root .iqamah-time { font-size: calc(clamp(2rem, 4.5vh, 3.8rem) * v-bind(iqamahScale)); font-weight: 700; color: v-bind(resolvedPrimary) !important; line-height: 1; }
-.tex-root .prayer-card.next .iqamah-time { color: v-bind(resolvedNextCardText); }
+.tex-root .iqamah-time { font-size: min(calc(min(4.1vh, 3.8rem) * v-bind(iqamahScale)), 2.55vw); font-weight: 700; color: v-bind(resolvedPrimary) !important; line-height: 1; }
 .tex-status { position: absolute; bottom: 14px; right: 18px; font-size: clamp(0.85rem, 1.5vh, 1.1rem); color: rgba(255,255,255,0.72); }
 
 /* ── RADIO BAR ── */
@@ -641,37 +723,46 @@ useDebugClock(tick, toggleView)
   margin-bottom: clamp(6px, 1vh, 12px);
 }
 .tex-jumuah-row {
-  display: flex; align-items: baseline; justify-content: space-between;
-  /* The khateeb's name wraps onto its own full-width line under the session,
-     so a long name never squeezes the time out of the narrow sidebar. */
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  padding: clamp(3px, 0.5vh, 7px) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: clamp(4px, 0.55vh, 8px) 9px;
+  border-radius: 7px;
 }
+.tex-jumuah-row.next { background: v-bind(resolvedPanelDivider); }
 .tex-jumuah-name {
   font-size: clamp(12px, 1.6vh, 19px);
   font-weight: 600;
   color: v-bind(resolvedSidebarText);
   opacity: 0.8;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.16;
 }
 .tex-jumuah-time {
   font-size: clamp(20px, 2.8vh, 34px);
   font-weight: 700;
   color: v-bind(resolvedSidebarAccent);
   line-height: 1.1;
+  white-space: nowrap;
 }
 .tex-jumuah-speaker {
-  flex: 0 0 100%;
-  order: 1;
-  font-size: clamp(0.62rem, 1.35vh, 0.95rem);
-  font-weight: 600;
-  opacity: 0.7;
+  font-size: clamp(0.7rem, 1.48vh, 1.05rem);
+  color: v-bind(resolvedSidebarText);
+  opacity: 0.86;
   line-height: 1.25;
+  margin-top: 2px;
+}
+.tex-jumuah-name, .tex-jumuah-speaker {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .tex-jumuah-row.next .tex-jumuah-speaker { opacity: 0.9; }
 .tex-jumuah-row.next .tex-jumuah-name { opacity: 1; }
 .tex-jumuah-row.next .tex-jumuah-time { color: v-bind(resolvedSidebarText); }
+.has-photo .tex-jumuah-name,
+.has-photo .tex-jumuah-speaker { opacity: 1; }
 
 .tex-radio-bar {
   position: absolute; bottom: clamp(18px, 3vh, 36px);
@@ -703,15 +794,19 @@ useDebugClock(tick, toggleView)
 [dir='rtl'] .tex-pt-label,
 [dir='rtl'] .tex-current-date,
 [dir='rtl'] .tex-radio-label,
-[dir='rtl'] .tex-root .prayer-name,
-[dir='rtl'] .tex-root .time-label {
+.tex-root[dir='rtl'] .prayer-name,
+.tex-root[dir='rtl'] .time-label {
   letter-spacing: 0;
 }
 /* Times are Latin numerals; keep them running left-to-right. */
 [dir='rtl'] .tex-next-athan-time,
-[dir='rtl'] .tex-next-iqamah-time,
-[dir='rtl'] .tex-root .prayer-time,
-[dir='rtl'] .tex-root .iqamah-time {
+[dir='rtl'] .tex-next-iqamah-time {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: right;
+}
+.tex-root[dir='rtl'] .prayer-time,
+.tex-root[dir='rtl'] .iqamah-time {
   direction: ltr;
   unicode-bidi: isolate;
 }

@@ -4,7 +4,7 @@
     <div id="bg-backdrop"></div>
   </div>
 
-  <div id="main-container" :dir="dir" :class="{ faded: showFocus }">
+  <div id="main-container" :dir="dir" :class="{ faded: focusVisible }">
     <div id="left-panel">
       <div id="next-prayer-container">
         <div id="next-prayer-label">{{ T.next }}</div>
@@ -45,7 +45,7 @@
     </div>
   </div>
 
-  <div id="focus-view" :dir="dir" :class="{ active: showFocus }">
+  <div id="focus-view" :dir="dir" :class="{ active: focusVisible }">
     <div id="focus-clock">
       <div id="focus-time">{{ currentTime }}</div>
       <div id="focus-date">{{ currentDate }}</div>
@@ -84,6 +84,7 @@ import { withJumuahRows, jumuahName, jumuahDate } from '../utils/jumuah.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   prayerData:    Object,
   bgKey:         String,
   bgMap:         Object,
@@ -110,6 +111,7 @@ const props = defineProps({
 const { lang, dir, T, localeTag, dateLocale } = useLayoutLang(props)
 
 const showFocus  = ref(false)
+const focusVisible = computed(() => !props.showMainSchedule && showFocus.value)
 const currentTime = ref('00:00')
 const currentDate = ref('Loading...')
 
@@ -248,6 +250,7 @@ body.light-mode #bg-image { background-color: #f0f0f08b; }
 
 /* ── MAIN CONTAINER ── */
 #main-container {
+  touch-action: pan-y pinch-zoom;
   position: relative;
   z-index: 1;
   display: flex;

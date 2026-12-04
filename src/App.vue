@@ -12,7 +12,7 @@
       :radio-name="radioName"
       :is-radio-playing="isRadioPlaying"
       :status="status"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <ArabicLayout
       v-else-if="bgParam === 'layout-1'"
@@ -44,7 +44,7 @@
       :lat="calcLat || mosqueLat"
       :lng="calcLng || mosqueLng"
       :focus-interval-sec="focusIntervalSec"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout2
       v-else-if="bgParam === 'layout-2'"
@@ -78,7 +78,7 @@
       :adhan-scale="l2AdhanScale"
       :iqamah-scale="l2IqamahScale"
       :focus-interval-sec="focusIntervalSec"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout3
       v-else-if="bgParam === 'layout-3'"
@@ -111,7 +111,7 @@
       :adhan-scale="l3AdhanScale"
       :iqamah-scale="l3IqamahScale"
       :focus-interval-sec="focusIntervalSec"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout4
       v-else-if="bgParam === 'layout-4'"
@@ -144,7 +144,7 @@
       :weather-unit="l4WeatherUnit"
       :lat="calcLat || mosqueLat"
       :lng="calcLng || mosqueLng"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout5
       v-else-if="bgParam === 'layout-5'"
@@ -202,7 +202,7 @@
       :iqamah-scale="l7IqamahScale"
       :countdown-scale="l7CountdownScale"
       :focus-interval-sec="focusIntervalSec"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout8
       v-else-if="bgParam === 'layout-8'"
@@ -237,7 +237,7 @@
       :bg-repeat="texBgRepeat"
       :adhan-scale="texAdhanScale"
       :iqamah-scale="texIqamahScale"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout9
       v-else-if="bgParam === 'layout-9'"
@@ -269,7 +269,7 @@
       :adhan-scale="l9AdhanScale"
       :iqamah-scale="l9IqamahScale"
       :focus-interval-sec="focusIntervalSec"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout10
       v-else-if="bgParam === 'layout-10'"
@@ -300,10 +300,12 @@
       :arabic-scale="l10ArabicScale"
       :list-scale="l10ListScale"
       :orb-scale="l10OrbScale"
-      v-bind="displayProps"
+      v-bind="scheduleDisplayProps"
     />
     <Layout11
       v-else-if="bgParam === 'layout-11'"
+      ref="prayerFrame"
+      :next-prayer-summary="nextPrayerSummary"
       :prayer-data="activePrayerData"
       :today-prayer-data="prayerData"
       :base-date="activePrayerBaseDate"
@@ -339,8 +341,52 @@
       @stop-athan="stopAthan"
       v-bind="displayProps"
     />
+    <Layout12
+      v-else-if="bgParam === 'layout-12'"
+      ref="iqamahBoard"
+      :prayer-data="activePrayerData"
+      :board="l12BoardOrDefault"
+      :mosque-name="mosqueName"
+      :lang="l12Lang"
+      :theme="l12Theme"
+      :text-case="l12TextCase"
+      :accent="l12Accent"
+      :title-color="l12TitleColor"
+      :label-color="l12LabelColor"
+      :time-color="l12TimeColor"
+      :warn-color="l12Warn"
+      :scale="l12Scale"
+      :title-scale="l12TitleScale"
+      :label-scale="l12LabelScale"
+      :time-scale="l12TimeScale"
+      :pad-top="l12PadTop"
+      :pad-left="l12PadLeft"
+      :pad-right="l12PadRight"
+      :countdown-lead="l12CountdownLead"
+      :silence-hold-min="l12SilenceHold"
+      :editable="!!l12FrameToken || l12CanPair"
+      @edit="kbd => editPanel?.open(kbd)"
+      @keys="on => (boardLayerKeys = on)"
+      :drift="l12Drift"
+      :bg-image="l12BgImage"
+      :bg-dim="l12BgDim"
+      v-bind="displayProps"
+    />
+    <Layout13
+      v-else-if="bgParam === 'layout-13'"
+      :prayer-data="prayerData"
+      :jumuah-prayers="fridayJumuah"
+      :lang="l13Lang"
+      :child-name="l13Name"
+      :show-rakah="l13Rakah"
+      :sound="l13Sound"
+      :ground="l13Ground"
+      :dua-seconds="l13DuaSeconds"
+      v-bind="displayProps"
+    />
     <PrayerInterrupt
-      v-if="showPrayerInterrupt"
+      v-if="showPrayerInterrupt && !boardOnly && !iqamahBoard?.interruptInProgress"
+      ref="prayerInterrupt"
       :prayer-data="activePrayerData"
       :base-date="activePrayerBaseDate"
       :lang="interruptLang"
@@ -352,7 +398,7 @@
       :countdown-lead-min="countdownLead"
       :time-format="displayProps.timeFormat"
       :screens="interruptScreens"
-      :restore-token="interruptRestoreToken"
+      :portrait="bgParam === 'layout-5'"
       @toggle-athan-mute="toggleAthanMute"
       @stop-athan="stopAthan"
     />
@@ -373,6 +419,7 @@
 
     <EventsScreen
       v-if="eventsFace"
+      :next-prayer-summary="nextPrayerSummary"
       :face="eventsFace"
       :events="eventsForFace"
       :lang="interruptLang"
@@ -422,12 +469,34 @@
       @toggle-view="debugToggleView"
       @toggle-athan="debugToggleAthan"
     />
+
+    <!-- Android TV: edit iqamah times from any layout via the app's native pencil.
+         The Iqamah Board edits in place, so it is left to Layout12. -->
+    <IqamahEditPanel
+      v-if="l12CanPair || l12FrameToken"
+      ref="editPanel"
+      :prayer-data="activePrayerData"
+      :mosque-id="l12MosqueId"
+      :frame-token="l12FrameToken"
+      :can-pair="l12CanPair"
+      :board-api="BOARD_API"
+      :names="mosqueOverrides.names"
+      :board-labels="panelBoard.labels"
+      :board-times="panelBoard.times"
+      :jumuah="panelBoard.jumuah"
+      :show-display="bgParam === 'layout-12'"
+      @active="on => (panelKeys = on)"
+      @saved="onBoardSave"
+      @details-saved="applyBoardDoc"
+      @display="iqamahBoard?.openStyle()"
+    />
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 const Hls = window.Hls
 import MainLayout from './components/MainLayout.vue'
+import IqamahEditPanel from './components/IqamahEditPanel.vue'
 import ArabicLayout from './components/ArabicLayout.vue'
 import Layout2 from './components/Layout2.vue'
 import Layout3 from './components/Layout3.vue'
@@ -438,6 +507,10 @@ import Layout8 from './components/Layout8.vue'
 import Layout9 from './components/Layout9.vue'
 import Layout10 from './components/Layout10.vue'
 import Layout11 from './components/Layout11.vue'
+import Layout12 from './components/Layout12.vue'
+import Layout13 from './components/Layout13.vue'
+import { decodeBoard, defaultBoard } from './utils/board.js'
+import { mosqueOverrides, setOverridesFromBoard, boardJumuahAsSessions, withPrayerNames } from './utils/mosqueOverrides.js'
 import PrayerInterrupt from './components/PrayerInterrupt.vue'
 import EventsScreen from './components/EventsScreen.vue'
 import JumuahScreen from './components/JumuahScreen.vue'
@@ -445,7 +518,8 @@ import MosqueSearch from './components/MosqueSearch.vue'
 import DebugToolbar from './components/DebugToolbar.vue'
 import { clockOffsetMs as debugClockOffset, debugEnabled } from './utils/debugClock.js'
 import mcaLogoPng from './assets/mca-logo.png'
-import { getPrayerDateTime } from './utils/prayerTime.js'
+import { formatClock, getPrayerDateTime } from './utils/prayerTime.js'
+import { AR_LOCALE, LAYOUT_TEXT } from './utils/layoutI18n.js'
 import { clampCqi, withSupportedUnits } from './utils/cssUnits'
 import { computeDarkMode, parseDarkBrightness } from './utils/darkMode.js'
 import { isOpaqueColor } from './utils/colorAdjust.js'
@@ -453,6 +527,7 @@ import { resolveMosqueLocation } from './utils/mosqueLocation.js'
 import { loadEvents, resolveMosqueId, remainingToday, upcoming, filterByVenue } from './utils/eventsFeed.js'
 import { loadJumuahPrayers, nextJumuahIndex, jumuahDate, jumuahName } from './utils/jumuah.js'
 import { countdownKinds, countdownLeadMs, findNextEvent } from './utils/prayerCountdown.js'
+import { isSwipe, swipeStart } from './utils/swipe.js'
 import {
   slideDue as rotationSlideDue, slideTurn, slotTick,
   setRotationInterval, setSlideReady, holdRotation, skipSlideSlot,
@@ -463,9 +538,17 @@ import {
 } from './utils/analytics.js'
 
 const params = new URLSearchParams(window.location.search)
-const bgParam        = params.get('bg')         || 'no-repeat-3'
+const legacyPortrait = params.get('bg') === 'layout-6'
+const bgParam        = legacyPortrait ? 'layout-5' : (params.get('bg') || 'no-repeat-3')
 const adhanParam     = params.get('adhan')      || 'adhan-egypt'
 const fajrAdhanParam = params.get('fajr_adhan') || 'fajir'
+/**
+ * An adhan param is normally a key into the catalog tv-settings.json publishes. A
+ * frame given its own recording passes a URL instead: that file lives on the device
+ * and is served by the app's own request interceptor, so no catalog can name it.
+ */
+const adhanEntry = (map, param) =>
+  /^https?:\/\//.test(param || '') ? { key: param, name: 'This screen', url: param } : map[param]
 const boolParam = (name, fallback = true) => {
   const value = params.get(name)
   return value == null ? fallback : value !== 'false'
@@ -546,6 +629,205 @@ const l10Lang         = layoutLang('l10_lang')
 // Layout 11 (Prayer Frame) — Material 3 frame design with its own screen rotation.
 const l11DefaultBgImage = 'https://tv.getathan.com/prayer-dash/assets/frame-masjid.jpg'
 const l11Lang         = layoutLang('l11_lang')
+
+// Layout 12 (Iqamah Board) — a digital letter board. The board document arrives
+// either inline (?l12_board=<base64url JSON>, which is how the admin editor
+// previews a draft with no backend) or from a URL (?l12_board_url=...).
+const l12Lang   = layoutLang('l12_lang')
+const l12Theme  = ref(params.get('l12_theme')  || 'letterboard')
+const l12TextCase = ref(params.get('l12_text_case') || 'upper')   // upper | normal
+const l12Accent = ref(params.get('l12_accent') || '#f4e4b8')
+// The board colors its three kinds of text separately; a frame-side choice in
+// the Display sheet still wins over these.
+const l12TitleColor = ref(params.get('l12_title_color') || '#ffffff')
+const l12LabelColor = ref(params.get('l12_label_color') || '#f2efe6')
+const l12TimeColor  = ref(params.get('l12_time_color')  || '#f2efe6')
+const l12Warn   = ref(params.get('l12_warn') || '#e8402a')
+const l12Scale  = ref(params.get('l12_scale')  || '1')
+const l12TitleScale = ref(params.get('l12_title_scale') || '1')
+const l12LabelScale = ref(params.get('l12_label_scale') || '1')
+const l12TimeScale  = ref(params.get('l12_time_scale')  || '1')
+// The board is a letter board, not a rotating dashboard: the events and Jumu'ah
+// faces would replace it with something the mosque did not put on the wall. Opt
+// in with ?l12_rotation=true if a mosque wants the week card after all.
+const l12Rotation = ref(params.get('l12_rotation') === 'true')
+const l12CountdownLead = ref(params.get('l12_countdown_lead') || '1')
+const l12SilenceHold   = ref(params.get('l12_silence_hold')   || '1')
+const boardOnly   = computed(() => bgParam === 'layout-12' && !l12Rotation.value)
+const l12PadTop   = ref(params.get('l12_pad_top')   || '0')
+const l12PadLeft  = ref(params.get('l12_pad_left')  || '4')
+const l12PadRight = ref(params.get('l12_pad_right') || '4')
+const l12Drift  = ref(params.get('l12_drift')  || '1')
+// An optional photo behind the board, with its own dimming. Empty by default: a
+// board that never asks for one must look exactly as it always did.
+const l12BgImage = ref(imageParamOrDefault('l12_bg_image', ''))
+const l12BgDim   = ref(params.get('l12_bg_dim') || '65')
+const l12Board  = ref(decodeBoard(params.get('l12_board')))
+
+// Layout 13 (Salah Stars, for kids). The stars themselves live in localStorage.
+const l13Lang       = layoutLang('l13_lang')
+const l13Name       = ref(params.get('l13_name') || '')
+const l13Rakah      = ref(params.get('l13_rakah') !== 'false')
+const l13Sound      = ref(params.get('l13_sound') !== 'false')
+const l13Ground     = ref(params.get('l13_ground') || '#131A35')
+const l13DuaSeconds = ref(params.get('l13_dua_seconds') || '20')
+
+// A hosted board wins over an inline one, and is re-read on the same cadence as
+// the rest of the dashboard so a publish reaches the wall within a minute.
+/** Where a frame-side edit would be persisted. Nothing is wired yet: the board
+ *  endpoint does not exist, and a frame must not hold a write credential. */
+/**
+ * A save at the board has already been written server-side. Re-read both halves
+ * at once so the wall shows the stored truth rather than the local edit: the
+ * feed (which the default board renders from) and the published document (which
+ * the 60-second poll would otherwise restore to its pre-save state).
+ */
+function onBoardSave () {
+  fetchPrayerData()
+  loadL12Board()
+}
+
+/**
+ * Where the board document comes from, in order:
+ *   1. ?l12_board=   an inline draft - how the editor previews, no backend needed
+ *   2. ?l12_board_url=  an explicit document URL
+ *   3. derived from the mosque feed, so selecting "Iqamah Board" in the layout
+ *      picker just works: the board lives beside the prayer times, under the same id
+ *
+ * (3) is what makes this a normal layout rather than something needing per-mosque
+ * configuration in tv-settings.json.
+ */
+const BOARD_API = 'https://getathan.com/api/board.php'
+
+/** The mosque the board belongs to, taken from the feed URL already in play. */
+const l12MosqueId = computed(() => {
+  const feed = params.get('mosque') || mosqueUrl.value || ''
+  return /[?&]id=([^&]+)/.exec(feed)?.[1] || ''
+})
+
+function derivedBoardUrl () {
+  return l12MosqueId.value ? `${BOARD_API}?id=${l12MosqueId.value}` : ''
+}
+
+/**
+ * A provisioned frame holds a token that identifies the panel. It is installed
+ * once by opening the board with ?l12_frame_token=… — the token is moved into
+ * localStorage and stripped from the URL immediately, so it never lingers
+ * somewhere a passer-by could read it off the address bar or a bookmark.
+ *
+ * The token alone can do nothing: it only lets someone standing here enter the
+ * PIN, which the server checks.
+ */
+const FRAME_TOKEN_KEY = 'l12_frame_token'
+/** The Android TV app can pair this board itself (BoardPairActivity): the edit
+ *  button then appears before a token exists, and asks the app to pair. */
+const l12CanPair = params.get('l12_can_pair') === 'true' && !!window.AndroidNative
+const l12FrameToken = ref('')
+try {
+  const incoming = params.get('l12_frame_token')
+  if (incoming) {
+    localStorage.setItem(FRAME_TOKEN_KEY, incoming)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('l12_frame_token')
+    window.history.replaceState(null, '', url.toString())
+  }
+  l12FrameToken.value = localStorage.getItem(FRAME_TOKEN_KEY) || ''
+} catch (e) {
+  // Private mode or storage disabled: editing stays off, display is unaffected.
+}
+
+/**
+ * A published board wins; otherwise show the feed's own iqamah times.
+ *
+ * The default board is memoised by content. activePrayerData changes on every
+ * clock tick, and Layout12 edits a time by writing into the board object, so a
+ * fresh object per tick threw an edit away seconds after it was made — and Save
+ * then sent the old time. The same object (reactive, so the edit renders) is
+ * handed back until the feed's own values actually change.
+ */
+let l12DefaultCache = null
+let l12DefaultKey = ''
+const l12BoardOrDefault = computed(() => {
+  if (l12Board.value) return l12Board.value
+  const fresh = defaultBoard(activePrayerData.value, mosqueName.value)
+  // No published board: the same names and Jumu'ah every other layout shows.
+  const names = withPrayerNames({})
+  for (const row of fresh.rows) if (names[row.bind]) row.label = names[row.bind]
+  fresh.jumuah = effectiveJumuah.value
+  const key = JSON.stringify(fresh)
+  if (key !== l12DefaultKey) {
+    l12DefaultKey = key
+    l12DefaultCache = reactive(fresh)
+  }
+  return l12DefaultCache
+})
+
+const l12BoardUrl = params.get('l12_board_url')
+  || (l12Board.value ? '' : derivedBoardUrl())
+async function loadL12Board () {
+  if (!l12BoardUrl) return
+  try {
+    const res = await fetch(l12BoardUrl, { cache: 'no-cache' })
+    if (!res.ok) return
+    // board.php answers {board: {...}} — or {board: null} when the mosque has
+    // not published one. Assigning the envelope would make an empty response
+    // look like a board with no rows, which renders as a bare title.
+    const data = await res.json()
+    applyBoardDoc(data && typeof data === 'object' && 'board' in data ? data.board : data)
+  } catch (e) {
+    // Keep whatever we last had: a blank board is worse than a stale one.
+  }
+}
+
+/** A board document from the server — fetched, or returned by a save at a screen. */
+function applyBoardDoc (doc) {
+  // Names and Jumu'ah apply to every layout. A document with no rows holds only
+  // those (saved from a screen's edit panel): the board then uses its default.
+  setOverridesFromBoard(doc)
+  if (!l12BoardUrl) return     // an inline draft (the wizard's preview) stays as given
+  l12Board.value = doc && Array.isArray(doc.rows) && doc.rows.length ? doc : null
+}
+if (l12Board.value) setOverridesFromBoard(l12Board.value)
+
+/**
+ * What the edit panel shows as "now". The Iqamah Board shows its own rows and
+ * Jumu'ah list; every other layout shows the schedule, the mosque's names, and
+ * the Jumu'ah list in effect (the mosque's own, else the feed's).
+ */
+const panelBoard = computed(() => {
+  const doc = bgParam === 'layout-12' ? l12BoardOrDefault.value : null
+  if (doc && l12Board.value) {
+    const labels = {}, times = {}
+    for (const r of doc.rows || []) {
+      if (!r.bind || (r.kind !== 'time' && r.kind !== 'feed')) continue
+      if (!labels[r.bind]) labels[r.bind] = r.label
+      if (r.kind === 'time' && r.value && !times[r.bind]) times[r.bind] = r.value
+    }
+    return { labels, times, jumuah: doc.jumuah || [] }
+  }
+  return { labels: null, times: null, jumuah: effectiveJumuah.value }
+})
+
+// ── Remote keys while editing ───────────────────────────────────────────────
+// The edit panel and the board's own Display sheet both need every remote key
+// while they are up. One flag to the app for both, so one closing while the
+// other opens can never leave the app's routing in the wrong state.
+const editPanel = ref(null)
+const panelKeys = ref(false)
+const boardLayerKeys = ref(false)
+watch(() => panelKeys.value || boardLayerKeys.value, active => {
+  try { window.AndroidNative?.postMessage?.('boardKeys', JSON.stringify({ active })) } catch (e) { /* not in the app */ }
+})
+// The app's native pencil, and Back while the page owns the remote.
+window.boardEdit = () => editPanel.value?.open(true)
+window.boardBack = () => {
+  if (editPanel.value?.isOpen()) editPanel.value.back()
+  else iqamahBoard.value?.back?.()
+}
+if (l12BoardUrl) {
+  loadL12Board()
+  setInterval(loadL12Board, 60000)
+}
 const l11Accent       = ref(params.get('l11_accent')       || '#8fd8a8')
 const l11CardStyle    = ref(params.get('l11_card_style')   || 'dark')
 const l11CardOpacity  = ref(params.get('l11_card_opacity') || '100')
@@ -624,13 +906,15 @@ const mosqueLng = ref(null)
 const l5Text       = ref(params.get('l5_text')        || '#FFFFFF')
 const l5Accent     = ref(params.get('l5_accent')      || '#E8A020')
 const l5Bg         = ref(params.get('l5_bg')          || 'transparent')
-const l5BgImage    = ref(params.get('l5_bg_image')    || 'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/bg-222.jpg')
+const l5DefaultBgImage = 'https://tv.getathan.com/prayer-dash/assets/bg-222.jpg'
+const l5LegacyBgImage  = 'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/bg-222.jpg'
+const l5BgImage    = ref(imageParamOrDefault('l5_bg_image', l5DefaultBgImage))
 const l5BgRepeat   = ref(params.get('l5_bg_repeat')   || 'false')
 const l5CustomBgImage = ref(params.get('l5_custom_bg_image') || '')
 const l5AdhanSize  = ref(params.get('l5_adhan_size')  || '1.8em')
 const l5IqamahSize = ref(params.get('l5_iqamah_size') || '1.9em')
 const l5TopPadding = ref(params.get('l5_top_padding') || '205px')
-const l5Rotation   = ref(params.get('l5_rotation')    || '90deg')
+const l5Rotation   = ref(legacyPortrait ? '270deg' : (params.get('l5_rotation') || '90deg'))
 const l5ActiveRowColor   = ref(params.get('l5_active_row_color')   || '#FFFFFF')
 const l5ActiveRowOpacity = ref(params.get('l5_active_row_opacity') || '0.15')
 const l5LogoUrl          = ref(params.get('l5_logo_url')           || '')
@@ -641,7 +925,10 @@ const l5ShowCountdown    = ref(params.get('l5_show_countdown')     !== 'false')
 const l5ShowChangeAlert  = ref(params.get('l5_show_change_alert')  !== 'false')
 const l5MessageAlignment = ref(params.get('l5_message_alignment')  || 'left')
 const l5Lang             = layoutLang('l5_lang')
-const l5ResolvedBgImage  = computed(() => l5CustomBgImage.value.trim() || l5BgImage.value)
+const l5ResolvedBgImage = computed(() => {
+  const image = l5CustomBgImage.value.trim() || l5BgImage.value
+  return image === l5LegacyBgImage ? l5DefaultBgImage : image
+})
 
 // Layout1 (Arabic) and Layout2 colors — Text, Accent, Background, Surface.
 const l1Text    = ref(params.get('l1_text')    || '#F1F5F9')
@@ -704,7 +991,7 @@ const l4LogoWidth   = ref(withSupportedUnits(params.get('l4_logo_width')) || cla
 const l4NightFocus  = ref(params.get('l4_night_focus')  || '20')
 const l4Lang        = layoutLang('l4_lang')
 
-// Background photo, now offered by every layout. The colour-only layouts draw it
+// Background photo, now offered by every layout. The color-only layouts draw it
 // through PhotoBackdrop (layouts 1-4, 7); the gallery (layout 10) pins it in place
 // of its rotating photos. Layouts 5, 8, 9 and 11 keep their own older bg_image refs.
 const photoRef = prefix => reactive({
@@ -981,10 +1268,10 @@ const isLayoutMode = computed(() => bgParam.startsWith('layout-'))
 
 /** Layouts that render their own mute control, so the shared overlay stays out of the way. */
 const LAYOUTS_WITH_OWN_MUTE = ['layout-3', 'layout-11']
-// Layout 3 draws its own athan takeover but has no countdown; the Prayer Frame
-// draws both. Everything else takes both from the shared overlay.
+// Classic Ivory and Prayer Frame draw their own adhan screens. Prayer Frame and
+// Iqamah Board draw their own countdowns.
 const OWN_ATHAN_SCREEN     = ['layout-3', 'layout-11']
-const OWN_COUNTDOWN_SCREEN = ['layout-11']
+const OWN_COUNTDOWN_SCREEN = ['layout-11', 'layout-12']
 const interruptScreens = computed(() => [
   ...(OWN_COUNTDOWN_SCREEN.includes(bgParam) ? [] : ['countdown']),
   ...(OWN_ATHAN_SCREEN.includes(bgParam)     ? [] : ['athan']),
@@ -1001,6 +1288,9 @@ const interruptLang = computed(() => ({
   'layout-8':  texLang.value,
   'layout-9':  l9Lang.value,
   'layout-10': l10Lang.value,
+  'layout-11': l11Lang.value,
+  'layout-12': l12Lang.value,
+  'layout-13': l13Lang.value,
 }[bgParam] || mainLang.value))
 /** The active layout's accent, so the overlay reads as part of it. */
 const interruptAccent = computed(() => ({
@@ -1013,6 +1303,7 @@ const interruptAccent = computed(() => ({
   'layout-8':  primaryColor.value,
   'layout-9':  l9AccentColor.value,
   'layout-10': l10AccentColor.value,
+  'layout-13': '#F5C451',
 }[bgParam] || '#E8A020'))
 
 /**
@@ -1047,9 +1338,20 @@ const interruptText = computed(() => ({
 // ── Friday Jumu'ah ──────────────────────────────────────────────────────────
 // Sessions + khateebs for the Friday slide. Empty for a mosque the scraper feed
 // does not cover, which is what keeps the slide out of the rotation.
-const jumuahPrayers = ref([])
+// The mosque's own list (saved from a screen or the board wizard) wins over the
+// scraper feed; the feed is the fallback for a mosque that never set one.
+const jumuahFeed = ref([])
+const jumuahPrayers = computed(() =>
+  mosqueOverrides.jumuah.length ? boardJumuahAsSessions(mosqueOverrides.jumuah) : jumuahFeed.value)
+/** The same list in the board's shape ({ label, value, venue? }). */
+const effectiveJumuah = computed(() => mosqueOverrides.jumuah.length
+  ? mosqueOverrides.jumuah.map(j => ({ ...j }))
+  : jumuahFeed.value.map(j => ({
+      label: j.label || "Jumu'ah",
+      value: String(j.time || '').replace(/\s*[AP]M\s*$/i, '').trim(),
+    })).filter(j => j.value))
 async function refreshJumuah() {
-  jumuahPrayers.value = await loadJumuahPrayers({
+  jumuahFeed.value = await loadJumuahPrayers({
     mosqueId:   mosqueId.value,
     mosqueUrl:  mosqueUrl.value,
     mosqueName: mosqueName.value,
@@ -1098,6 +1400,11 @@ const secondsToIqamah = computed(() => {
   return Math.max(0, Math.round((t.getTime() - nowMs.value) / 1000))
 })
 
+// Leave the display on prayer information for the last two minutes before iqamah.
+const iqamahApproaching = computed(() =>
+  secondsToIqamah.value != null && secondsToIqamah.value <= 120
+)
+
 /** "1st Jummah starts in" — replaces the events screen's "Iqamah in" kicker. */
 const iqamahCountdownLabel = computed(() => {
   const jumuah = nextJumuahSession.value
@@ -1109,6 +1416,41 @@ const iqamahCountdownLabel = computed(() => {
     label: interruptLang.value === 'ar' ? 'الجمعة' : "Jumu'ah",
   })
   return interruptLang.value === 'ar' ? `تبدأ ${name} بعد` : `${name} starts in`
+})
+
+const nextPrayerSummary = computed(() => {
+  const key = nextPrayerKey.value
+  const prayer = PRAYER_KEYS.find(p => p.key === key)
+  if (!prayer) return ''
+  const lang = interruptLang.value === 'ar' ? 'ar' : 'en'
+  const text = LAYOUT_TEXT[lang]
+  const jumuah = nextJumuahSession.value
+  const resolve = suffix => {
+    const raw = activePrayerData.value?.[key + suffix]
+    return raw ? getPrayerDateTime(raw, prayer.isFajr, prayer.isDhuhr, activePrayerBaseDate.value) : null
+  }
+  const adhan = resolve('_azaan')
+  const followingAdhan = adhan && adhan.getTime() > nowMs.value
+  const at = jumuah?.at || (followingAdhan ? adhan : resolve('_iqamah'))
+  if (!at || !(at.getTime() > nowMs.value)) return ''
+  const name = jumuah ? jumuahName(jumuah.session, {
+    lang,
+    index: fridayJumuah.value.indexOf(jumuah.session),
+    count: fridayJumuah.value.length,
+    label: text.jumuah,
+  }) : text[key]
+  const kind = jumuah ? (lang === 'ar' ? 'الخطبة' : 'Khutbah') : followingAdhan ? text.adhan : text.iqamah
+  const time = formatClock(at, {
+    hour12: displayProps.value.timeFormat !== '24',
+    seconds: false,
+    locale: lang === 'ar' ? AR_LOCALE : 'en-US',
+  })
+  const minutes = Math.ceil((at.getTime() - nowMs.value) / 60000)
+  const remaining = followingAdhan && !jumuah ? '' :
+    lang === 'ar' ? ` · بعد ${minutes} د` : ` · in ${minutes} min`
+  return lang === 'ar'
+    ? `${kind} · ${name} · ${time}${remaining}`
+    : `Next · ${name} ${kind} at ${time}${remaining}`
 })
 
 /** The athan that most recently passed, and how long ago. */
@@ -1147,7 +1489,7 @@ const afterAthanAvailable = computed(() => {
   if (!Number.isFinite(mins) || mins <= 0) return false
   const since = sinceLastAthanSec.value
   if (since == null || since < AFTER_ATHAN_START_SEC || since > mins * 60) return false
-  if (secondsToIqamah.value == null || secondsToIqamah.value <= 30) return false
+  if (secondsToIqamah.value == null || iqamahApproaching.value) return false
   return eventsTodayLeft.value.length > 0
 })
 /**
@@ -1211,6 +1553,7 @@ const nightFocusActive = computed(() => {
 const slideSlotDue = computed(() =>
   focusIntervalSec.value > 0 &&
   !nightFocusActive.value &&
+  !iqamahApproaching.value &&
   rotationSlideDue.value
 )
 
@@ -1261,10 +1604,17 @@ function dismissEvents() { manualEventsUntil.value = 0 }
  * components render those screens and they all follow the same shared rules.
  */
 const SILENT_ATHAN_SEC = 90
+const prayerInterrupt = ref(null)
+const prayerFrame = ref(null)
+const iqamahBoard = ref(null)
+const sharedCountdownDismissed = computed(() => !!prayerInterrupt.value?.countdownDismissed)
 const interruptShowing = computed(() => {
+  if (prayerInterrupt.value?.countdownInProgress) return true
+  if (prayerFrame.value?.interruptInProgress || iqamahBoard.value?.interruptInProgress) return true
   if (isAthanPlaying.value) return true
   const since = sinceLastAthanSec.value
   if (since != null && since < SILENT_ATHAN_SEC) return true
+  if (bgParam === 'layout-12') return false
   const lead = countdownLeadMs(countdownLead.value)
   if (!lead || !activePrayerData.value) return false
   const resolve = (key, kind) => {
@@ -1309,37 +1659,34 @@ function onEventsPointerUp(e) {
  * view, and this must not depend on any of them.
  */
 const boardSwipeStart = ref(null)
-/** Bumped on a restoring swipe; PrayerInterrupt clears its own dismissal on it. */
-const interruptRestoreToken = ref(0)
 
-/** Any full-screen slide on top of the board owns the gesture itself — asked of
- *  the DOM because PrayerInterrupt tracks its own dismissal internally. */
-const slideOnTop = () => !!document.querySelector('.ev-root, .ju-root, .pi-root')
+/** Full-screen slides and layouts with their own interrupt gestures handle swipes locally. */
+const ownsSwipe = () => !!document.querySelector('.ev-root, .ju-root, .pi-root, [data-interrupt-swipe]')
 
 function onBoardPointerDown(e) {
-  if (slideOnTop()) { boardSwipeStart.value = null; return }
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  boardSwipeStart.value = { x: e.clientX, y: e.clientY, t: Date.now() }
+  if (ownsSwipe()) { boardSwipeStart.value = null; return }
+  boardSwipeStart.value = swipeStart(e)
 }
 function onBoardPointerUp(e) {
   const start = boardSwipeStart.value
   boardSwipeStart.value = null
-  if (!start || slideOnTop()) return
-  if (Date.now() - start.t > EVENTS_SWIPE_MAX_MS) return
-  const dx = e.clientX - start.x
-  const dy = e.clientY - start.y
-  if (Math.abs(dx) < EVENTS_SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
+  const portraitCountdown = bgParam === 'layout-5' && sharedCountdownDismissed.value
+  if (ownsSwipe() || !isSwipe(start, e, portraitCountdown)) return
 
-  // Nothing dismissed to bring back: leave the swipe to the layout's focus toggle.
-  if (!afterAthanAvailable.value && !interruptShowing.value) return
-
-  afterAthanDismissedId.value = ''
-  interruptRestoreToken.value++
+  if (sharedCountdownDismissed.value) {
+    prayerInterrupt.value.restoreCountdown()
+  } else if (!interruptShowing.value && afterAthanAvailable.value &&
+    afterAthanDismissedId.value === afterAthanWindowId.value) {
+    afterAthanDismissedId.value = ''
+  } else {
+    return
+  }
   e.stopPropagation()
 }
 
 /** Which events face is up. The countdown/athan screens always win. */
 const eventsFace = computed(() => {
+  if (boardOnly.value) return ''
   if (interruptShowing.value) return ''
   if (manualEventsActive.value) return 'week'
   if (afterAthanActive.value) return 'afterAthan'
@@ -1353,6 +1700,7 @@ const eventsForFace = computed(() =>
 /** Same precedence as the events card: countdown, athan and the after-athan window
  *  all win, and a manual events peek does too. */
 const jumuahScreenActive = computed(() =>
+  !boardOnly.value &&
   !interruptShowing.value &&
   !manualEventsActive.value &&
   !afterAthanActive.value &&
@@ -1417,6 +1765,10 @@ const displayProps = computed(() => ({
   backdropColor:   backdropColor.value,
   backdropOpacity: effectiveBackdropOpacity.value,
   darkMode: isDarkMode.value,
+}))
+const scheduleDisplayProps = computed(() => ({
+  ...displayProps.value,
+  showMainSchedule: sharedCountdownDismissed.value,
 }))
 
 const nextPrayerKey = computed(() => {
@@ -1582,7 +1934,7 @@ async function fetchSettings() {
       const found = (s.mosques || []).find(m => m.url === mosqueUrl.value)
       if (found) mosqueName.value = found.name
     }
-    const adhan = am[adhanParam]
+    const adhan = adhanEntry(am, adhanParam)
     if (adhan && adhanAudioEl.value) {
       adhanAudioEl.value.src = adhan.url
     }
@@ -1651,7 +2003,13 @@ async function fetchPrayerData() {
   }
 
   try {
-    const res = await fetch(mosqueUrl.value, { cache: 'no-cache' })
+    // prayers.php is served `public, max-age=3600`, and `cache: 'no-cache'`
+    // only asks the HTTP cache to revalidate — an edge that answers from its own
+    // copy still returns the old times. A changing query string is the only
+    // reliable way to see an edit made minutes ago, which is exactly what
+    // happens after someone saves at the board.
+    const bust = (mosqueUrl.value.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now()
+    const res = await fetch(mosqueUrl.value + bust, { cache: 'no-cache' })
     const data = await res.json()
     applyPrayerData(data)
     writeDataCache(mosqueUrl.value, data)
@@ -1860,8 +2218,8 @@ async function checkAlerts() {
       const radioWasPlaying = radio && !radio.paused && !!radio.src
       if (radioWasPlaying) radio.pause()
 
-      const fajrAdhan    = adhanMap.value[fajrAdhanParam]
-      const defaultAdhan = adhanMap.value[adhanParam]
+      const fajrAdhan    = adhanEntry(adhanMap.value, fajrAdhanParam)
+      const defaultAdhan = adhanEntry(adhanMap.value, adhanParam)
       const selectedAdhan = isFajr && fajrAdhan ? fajrAdhan : defaultAdhan
 
       if (audioContext?.state === 'suspended') audioContext.resume()
@@ -2211,6 +2569,18 @@ onMounted(async () => {
     if (l11ShowWeather.value && mosqueLat.value == null) refreshMosqueLocation()
   }
 
+  // Live Layout 13 (Salah Stars) style. Each arg guarded so partial updates are fine.
+  window.setL13Style = (lang, name, rakah, sound, ground, duaSeconds, cdFor, cdLead, evCard, evAfter) => {
+    if (lang === 'en' || lang === 'ar') l13Lang.value = lang
+    if (name != null)  l13Name.value  = String(name)
+    if (rakah != null && rakah !== '') l13Rakah.value = String(rakah) !== 'false'
+    if (sound != null && sound !== '') l13Sound.value = String(sound) !== 'false'
+    if (ground)      l13Ground.value     = ground
+    if (duaSeconds)  l13DuaSeconds.value = String(duaSeconds)
+    applyCountdownSettings(cdFor, cdLead)
+    applyEventsSettings(evCard, evAfter)
+  }
+
   /** Native events button (the third control under the gear and palette).
    *  Returns false when there is nothing to show, so the button can stay inert. */
   window.showEvents = (seconds) => showEventsNow(Number(seconds) > 0 ? Number(seconds) : 60)
@@ -2243,7 +2613,7 @@ onMounted(async () => {
   window.setLang = (value) => {
     if (value !== 'en' && value !== 'ar') return
     mainLang.value = value
-    for (const r of [l1Lang, l2Lang, l3Lang, l4Lang, l5Lang, l7Lang, texLang, l9Lang, l10Lang, l11Lang]) {
+    for (const r of [l1Lang, l2Lang, l3Lang, l4Lang, l5Lang, l7Lang, texLang, l9Lang, l10Lang, l11Lang, l13Lang]) {
       r.value = value
     }
   }

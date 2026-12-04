@@ -71,7 +71,13 @@
             </div>
           </aside>
           <div class="hero-main-row">
-            <div class="times-row">
+            <div v-if="nextPrayer?.isJumuah" class="times-row">
+              <div class="time-item">
+                <div class="t-label">{{ T.khutbahStartsAt }}</div>
+                <div class="t-value iqamah">{{ fmtPrayerTime(nextPrayer.iqamahH, nextPrayer.iqamahM) }}</div>
+              </div>
+            </div>
+            <div v-else class="times-row">
               <div class="time-item">
                 <div class="t-label">{{ T.adhan }}</div>
                 <div class="t-value">{{ nextPrayer ? fmtPrayerTime(nextPrayer.adhanH, nextPrayer.adhanM) : '' }}</div>
@@ -144,13 +150,14 @@ import PhotoBackdrop from './PhotoBackdrop.vue'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { formatHijri, getPrayerDateTime, getNextPrayerDateTime } from '../utils/prayerTime.js'
-import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, nextJumuahIndex } from '../utils/jumuah.js'
+import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, upcomingJumuahIndex } from '../utils/jumuah.js'
 import { hexToRgb, mixHex, resolveThemedColor, toRgba } from '../utils/colorAdjust.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 import { useWeather, describeWeather } from '../utils/weather.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Optional background photo — see PhotoBackdrop.vue. '' keeps the color background.
   photoImage:   { type: String, default: '' },
   photoRepeat:  { type: [Boolean, String], default: false },
@@ -364,7 +371,7 @@ const l1Prayers = computed(() =>
 /** Friday's sessions for that strip. Empty on any other day. */
 const jumuahSessions = computed(() => {
   const list = props.jumuahPrayers || []
-  const nextIdx = nextJumuahIndex(list, now.value)
+  const nextIdx = upcomingJumuahIndex(list, now.value)
   return list.map((s, i) => {
     const at = jumuahDate(s.time, now.value)
     return {
@@ -450,6 +457,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -459,6 +467,7 @@ const {
 
 const manualScreen = ref(null)   // null = automatic, else 0 (schedule) | 1 (focus)
 const visibleScreen = computed(() => {
+  if (props.showMainSchedule) return 0
   if (manualScreen.value !== null) return manualScreen.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return (nightFocusActive.value || awaitingIqamah.value) ? 1 : currentScreen.value
@@ -632,9 +641,10 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   font-size: clamp(16px, 2.2vh, 26px); font-weight: 600;
   color: var(--accent); letter-spacing: 0.12em;
 }
-.l1-jumuah-list { display: flex; align-items: stretch; gap: clamp(8px, 1.4vw, 22px); flex-wrap: wrap; justify-content: center; }
+.l1-jumuah-list { display: flex; align-items: stretch; flex-wrap: wrap; justify-content: center; }
 .l1-jumuah-item {
   min-width: clamp(96px, 11vw, 160px);
+  margin: 3px clamp(4px, 0.6vw, 10px);
   padding: clamp(4px, 0.7vh, 10px) clamp(8px, 1.1vw, 18px);
   border: 1px solid var(--accent-dim); border-radius: 10px;
   background: var(--bg-s1); text-align: center;
@@ -652,8 +662,10 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 }
 .l1-jumuah-item.current .l1-jumuah-time { color: var(--amber); }
 .l1-jumuah-speaker {
-  font-size: clamp(12px, 1.6vh, 18px); color: var(--text-muted); opacity: 0.8;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: clamp(130px, 15vw, 230px);
+  font-size: clamp(13px, 1.75vh, 20px); color: var(--text-muted);
+  line-height: 1.14; margin-top: 0.25em;
+  max-width: clamp(130px, 15vw, 230px);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
 .l1-s1-hero {
@@ -752,6 +764,28 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 .l1-s1-hero .time-item .t-value { font-family: 'Tajawal', sans-serif; font-size: calc(clamp(88px, 16vh, 178px) * v-bind(adhanScale)); font-weight: 700; color: var(--text); line-height: 1; direction: ltr; }
 .l1-s1-hero .time-item .t-value.iqamah { color: var(--amber); font-size: calc(clamp(88px, 16vh, 178px) * v-bind(iqamahScale)); }
 .t-separator { width: 1px; height: clamp(20px, 3.5vh, 36px); background: var(--divider); align-self: center; }
+
+@media (max-width: 1360px) {
+  .l1-s1-date-block .date-text { font-size: clamp(17px, 2.55vh, 29px); }
+  .l1-s1-date-block .hijri-date { font-size: clamp(14px, 2.05vh, 23px); }
+  .l1-wx { width: min(19vw, 250px); padding: clamp(8px, 1.1vw, 15px); }
+  .l1-wx-ico { width: clamp(28px, 3.2vw, 52px); height: clamp(28px, 3.2vw, 52px); }
+  .l1-wx-when, .l1-wx-cond { letter-spacing: 0; }
+  .l1-root[dir='rtl'] .l1-s1-hero.has-weather { padding-left: 22vw; }
+  .l1-root[dir='ltr'] .l1-s1-hero.has-weather { padding-right: 22vw; }
+  .l1-s1-hero .hero-main-row { width: 100%; gap: clamp(12px, 2.25vw, 30px); }
+  .l1-s1-hero .times-row { flex: none; gap: clamp(10px, 2.15vw, 29px); }
+  .l1-s1-hero .time-item .t-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .l1-s1-hero.has-weather .time-item .t-value {
+    font-size: calc(clamp(54px, min(13.4vh, 9.2vw), 118px) * v-bind(adhanScale));
+  }
+  .l1-s1-hero.has-weather .time-item .t-value.iqamah {
+    font-size: calc(clamp(54px, min(13.4vh, 9.2vw), 118px) * v-bind(iqamahScale));
+  }
+  .l1-s1-hero .prayer-name-block { min-width: 0; }
+  .l1-s1-hero .prayer-name { font-size: clamp(45px, 9.5vw, 132px); text-align: center; }
+  .l1-s1-hero .prayer-name.is-jumuah { font-size: clamp(29px, 4.1vw, 56px); }
+}
 
 /* ── Prayer grid ─────────────────────────────── */
 .l1-s1-grid {

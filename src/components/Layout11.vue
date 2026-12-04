@@ -25,6 +25,7 @@
     :style="rootStyle"
     :dir="dir"
     :lang="lang"
+    :data-interrupt-swipe="screen !== 'schedule' || countdownDismissed ? '' : null"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
     @pointercancel="swipeStart = null"
@@ -40,7 +41,7 @@
     <div v-if="backdropLayer" class="l11-backdrop" :style="backdropLayer"></div>
 
     <!-- ── Stage: the design's own 1280 x 800 coordinate space ── -->
-    <div class="l11-stage" :style="stageStyle">
+    <div v-show="!(nightFocusActive && focusVisible)" class="l11-stage" :style="stageStyle">
 
       <!-- ══════════ SCHEDULE ══════════ -->
       <template v-if="screen === 'schedule'">
@@ -67,8 +68,34 @@
              (when there is one) takes the slot instead of leaving a hole. -->
         <img v-else-if="mosqueLogoSrc" class="l11-logo" :src="mosqueLogoSrc" alt="" />
 
-        <!-- ── Schedule: five tiles ── -->
-        <section class="tiles">
+        <div v-if="nextPrayerSummary && !fridayRows.length" class="l11-next-summary">{{ nextPrayerSummary }}</div>
+
+        <div v-if="fridayRows.length" class="l11-friday" :class="{ compact: fridayRows.length <= 2 }">
+          <section class="friday-daily">
+            <article v-for="p in dailyRows" :key="p.key" class="card friday-daily-card" :class="{ on: p.isNext }">
+              <div class="friday-daily-name">{{ p.name }}</div>
+              <div class="friday-daily-times">
+                <span><small>{{ T.adhan }}</small><bdi>{{ p.adhan }}</bdi></span>
+                <span><small>{{ T.iqamah }}</small><bdi>{{ p.iqamah }}</bdi></span>
+              </div>
+            </article>
+          </section>
+          <section class="friday-schedule" :class="{ dense: fridayRows.length > 4 }">
+            <h2>{{ T.jumuah }}</h2>
+            <div class="friday-sessions" :style="{ '--friday-columns': Math.min(fridayRows.length, 4) }">
+              <article v-for="p in fridayRows" :key="p.rowKey" class="card friday-session" :class="{ on: p.isNext }">
+                <div>
+                  <div class="friday-session-name">{{ p.name }}</div>
+                  <div v-if="p.speaker" class="friday-session-speaker">{{ p.speaker }}</div>
+                </div>
+                <div class="friday-session-time">
+                  <small>{{ T.khutbah }}</small><bdi>{{ p.iqamah }}</bdi>
+                </div>
+              </article>
+            </div>
+          </section>
+        </div>
+        <section v-else class="tiles">
           <article
             v-for="p in prayerRows"
             :key="p.rowKey || p.key"
@@ -77,7 +104,7 @@
           >
             <div>
               <div class="pname">{{ p.name }}</div>
-              <div v-if="p.speaker" class="tkhateeb">{{ p.speaker }}</div>
+              <div class="sub adhan-label">{{ T.adhan }}</div>
               <div class="adhan num">{{ p.adhan }}</div>
             </div>
             <hr>
@@ -182,6 +209,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { withPrayerNames } from '../utils/mosqueOverrides.js'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { boardPhase, resetRotation, restartRotationDwell } from '../utils/viewRotation.js'
@@ -189,11 +217,12 @@ import { debugNow, clockOffsetMs, useDebugClock } from '../utils/debugClock.js'
 import { formatClock, formatHijriLocalized, getPrayerDateTime } from '../utils/prayerTime.js'
 import { withJumuahRows, jumuahName, jumuahDate } from '../utils/jumuah.js'
 import { darken, hexToRgb, mixHex } from '../utils/colorAdjust.js'
-import { countdownKinds, countdownLeadMs, findNextEvent, countdownText }
+import { countdownKinds, countdownLeadMs, findNextEvent, countdownText, SUNRISE_KEY }
   from '../utils/prayerCountdown.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  nextPrayerSummary: { type: String, default: '' },
   // Today's or (after Isha iqamah) tomorrow's times — whichever the dashboard is showing.
   prayerData:      Object,
   // Always today's slice. Needed because the night window starts from *today's*
@@ -238,6 +267,7 @@ const props = defineProps({
   // ('off' disables it), and which events it runs for.
   countdownLeadMin: { type: [Number, String], default: 1 },
   countdownFor:     { type: String, default: 'athan' },    // athan | iqamah | both
+  countdownSunrise: Boolean,
 
   // ── Standard dashboard toggles ────────────────────────────────────────────
   timeFormat:      { type: String,  default: '12' },
@@ -271,8 +301,9 @@ const ICON = {
 const TEXT = {
   en: {
     fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha',
-    iqamah: 'Iqamah', jumuah: "Jumu'ah", khutbahStartsAt: 'Khutbah starts at',
+    adhan: 'Adhan', iqamah: 'Iqamah', jumuah: "Jumu'ah", khutbah: 'Khutbah', khutbahStartsAt: 'Khutbah starts at',
     // Reads down the screen as "Time for Athan / Isha".
+    sunriseIn: 'Time until',
     timeFor: kind => `Time for ${kind === 'iqamah' ? 'Iqamah' : 'Athan'}`,
     sunrise: 'Sunrise', hi: 'H', lo: 'L',
     mute: 'Mute adhan', unmute: 'Unmute adhan',
@@ -280,7 +311,8 @@ const TEXT = {
   },
   ar: {
     fajr: 'الفجر', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء',
-    iqamah: 'الإقامة', jumuah: 'الجمعة', khutbahStartsAt: 'تبدأ الخطبة',
+    adhan: 'الأذان', iqamah: 'الإقامة', jumuah: 'الجمعة', khutbah: 'الخطبة', khutbahStartsAt: 'تبدأ الخطبة',
+    sunriseIn: 'الوقت حتى',
     timeFor: kind => `حان موعد ${kind === 'iqamah' ? 'الإقامة' : 'الأذان'}`,
     sunrise: 'الشروق', hi: 'ع', lo: 'ص',
     mute: 'كتم الأذان', unmute: 'تشغيل الأذان',
@@ -305,7 +337,7 @@ const SILENT_ADHAN_MS = 90_000
 
 const lang = computed(() => (props.lang === 'ar' ? 'ar' : 'en'))
 const dir  = computed(() => (lang.value === 'ar' ? 'rtl' : 'ltr'))
-const T    = computed(() => TEXT[lang.value])
+const T    = computed(() => withPrayerNames(TEXT[lang.value]))
 const caption = CAPTION
 
 // ── Clocks ──────────────────────────────────────────────────────────────────
@@ -358,12 +390,15 @@ const prayerRows = computed(() => {
   return withJumuahRows(rows, props.jumuahPrayers, (dhuhr, s, i, isNext) => ({
     ...dhuhr,
     rowKey:  `jumuah-${i}`,
+    isJumuah: true,
     name:    jumuahName(s, { lang: lang.value, index: i, count: props.jumuahPrayers.length, label: T.value.jumuah }),
-    iqamah:  fmtPrayer(jumuahDate(s.time)),
+    iqamah:  fmtPrayer(jumuahDate(s.time, now.value)),
     speaker: s.speaker || '',
     isNext:  dhuhr.isNext && isNext,
-  }))
+  }), now.value)
 })
+const dailyRows = computed(() => prayerRows.value.filter(p => !p.isJumuah))
+const fridayRows = computed(() => prayerRows.value.filter(p => p.isJumuah))
 const sunriseText = computed(() => {
   const raw = props.prayerData?.sunrise
   if (!raw) return ''
@@ -380,6 +415,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -434,8 +470,13 @@ const lastAdhan = computed(() => {
 const leadMs = computed(() => countdownLeadMs(props.countdownLeadMin))
 const nextEvent = computed(() =>
   props.prayerData
-    ? findNextEvent((key, kind) => prayerAt(props.prayerData, key, kind),
-                    countdownKinds(props.countdownFor), now.value)
+    ? findNextEvent((key, kind) => {
+        if (key !== SUNRISE_KEY) return prayerAt(props.prayerData, key, kind)
+        const sunrise = props.prayerData.sunrise
+        return sunrise ? getPrayerDateTime(sunrise, true, false, props.baseDate) : null
+      },
+                    countdownKinds(props.countdownFor), now.value,
+                    { includeSunrise: props.countdownSunrise })
     : null
 )
 
@@ -464,9 +505,14 @@ const interruptKey = computed(() => {
   if (finalActive.value) return `final:${nextEvent.value.kind}:${nextEvent.value.at.getTime()}`
   return null
 })
+const interruptInProgress = computed(() => interruptKey.value !== null)
+defineExpose({ interruptInProgress })
 const dismissedInterrupt = ref(null)
 const interruptDismissed = computed(() =>
   dismissedInterrupt.value !== null && dismissedInterrupt.value === interruptKey.value
+)
+const countdownDismissed = computed(() =>
+  finalActive.value && !adhanActive.value && interruptDismissed.value
 )
 // Drop a stale dismissal once its event is over, so the ref never pins an old key.
 watch(interruptKey, k => { if (k === null) dismissedInterrupt.value = null })
@@ -481,7 +527,7 @@ const screen = computed(() => {
 })
 
 const focusVisible = computed(() => {
-  if (!props.prayerData || screen.value !== 'schedule') return false
+  if (!props.prayerData || screen.value !== 'schedule' || countdownDismissed.value) return false
   if (manualView.value !== null) return manualView.value
   return nightFocusActive.value || awaitingIqamah.value || (focusOn.value && showFocus.value)
 })
@@ -524,6 +570,7 @@ function onPointerUp(e) {
   // Horizontal intent only, so a stray vertical drag doesn't flip the screen.
   if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
   if (screen.value === 'adhan' || screen.value === 'final') dismissInterrupt()
+  else if (countdownDismissed.value) dismissedInterrupt.value = null
   else toggleView()
 }
 
@@ -543,7 +590,9 @@ const eventPrayerName = computed(() => {
   return key ? T.value[key] : ''
 })
 /** "Time for Athan" / "Time for Iqamah" — the label above the prayer name. */
-const eventLabel = computed(() => T.value.timeFor(eventKind.value))
+const eventLabel = computed(() =>
+  eventKind.value === SUNRISE_KEY ? T.value.sunriseIn : T.value.timeFor(eventKind.value)
+)
 
 // ── Countdown ring (smooth: its own frame loop, only while the final minute runs) ──
 const ring = computed(() => {
@@ -569,7 +618,7 @@ const ring = computed(() => {
 // free-running timer can drop the viewer straight onto the focus card instead.
 watch(screen, (s, prev) => {
   if (s !== prev && ['adhan', 'final'].includes(prev)) {
-    manualScreen.value = null
+    manualView.value = null
     restartFocusTimer()
   }
 })
@@ -843,7 +892,7 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 .hc hr { border-top-color: currentColor; }
 
 /* ── Clock block ── */
-.clock { position: absolute; top: 48px; left: 48px; }
+.clock { position: absolute; top: 36px; left: 48px; }
 .time { font-size: 114px; line-height: 128px; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .date { display: grid; font-size: 44px; line-height: 56px; }
 .date span { grid-area: 1 / 1; opacity: 0; transition: opacity 90ms cubic-bezier(.2, 0, 0, 1); white-space: nowrap; }
@@ -861,6 +910,23 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 .weather .cond { font-size: 44px; line-height: 56px; }
 .weather .range { font-size: 32px; line-height: 48px; font-weight: 500; color: var(--on-surface-variant); white-space: nowrap; }
 .l11-logo { position: absolute; top: 48px; right: 48px; width: var(--logo-w); height: auto; object-fit: contain; }
+.l11-next-summary {
+  position: absolute;
+  top: 249px;
+  left: 48px;
+  max-width: calc(100% - 96px);
+  padding: 3px 16px;
+  border-radius: 12px;
+  background: rgb(var(--card-rgb));
+  color: var(--on-card);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 34px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[dir='rtl'] .l11-next-summary { left: auto; right: 48px; }
 
 /* ── Footer lines ── */
 .place, .sun {
@@ -889,18 +955,94 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 
 /* ── Schedule screen: five tiles, 400 tall, 16 apart ── */
 .tiles { position: absolute; left: 48px; right: 48px; top: 296px; display: flex; }
-.tile { flex: 1; height: 400px; padding: 36px 16px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
+.tile { flex: 1; height: 400px; padding: 24px 16px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
 .tile .pname { font-size: 44px; line-height: 56px; }
-/* Khateeb under the session name on the Friday tiles. Clamped to two lines so a
-   long name cannot push the iqamah block off the bottom of a fixed-height tile. */
-.tile .tkhateeb {
-  font-size: 30px; line-height: 38px; font-weight: 500; opacity: .8;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
 .tile .adhan { font-size: min(calc(64px * var(--adhan-scale)), 72px); line-height: 80px; }
 .tile .sub { font-size: 32px; line-height: 48px; font-weight: 500; opacity: .85; }
+.tile .adhan-label { line-height: 36px; }
 .tile .iqt { font-size: min(calc(48px * var(--iqamah-scale)), 72px); line-height: 64px; }
 .tile hr { margin-left: 16px; margin-right: 16px; }
+
+.l11-friday {
+  position: absolute;
+  top: 260px; left: 48px; right: 48px;
+  height: 436px;
+  display: grid;
+  grid-template-rows: 124px minmax(0, 1fr);
+  row-gap: 16px;
+}
+.friday-daily, .friday-sessions {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+.friday-daily { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.friday-daily-card, .friday-session {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px;
+}
+.l11-friday.compact { grid-template-rows: 224px minmax(0, 1fr); }
+.l11-friday.compact .friday-daily-card {
+  justify-content: center;
+  row-gap: 24px;
+  padding: 18px 20px;
+}
+.friday-daily-name { font-size: 30px; font-weight: 700; line-height: 1.08; }
+.friday-daily-times { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+.friday-daily-times span { display: flex; flex-direction: column; }
+.friday-daily-times small { font-size: 20px; line-height: 1.1; opacity: .8; }
+.friday-daily-times bdi { font-size: clamp(25px, calc(36px * var(--adhan-scale)), 41px); font-weight: 650; line-height: 1.1; }
+.friday-daily-times span:last-child bdi { font-size: clamp(25px, calc(36px * var(--iqamah-scale)), 41px); }
+.friday-schedule { display: grid; grid-template-rows: auto minmax(0, 1fr); row-gap: 7px; min-height: 0; }
+.friday-schedule h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.1;
+  font-weight: 650;
+}
+.l11-root:not(.hc) .friday-schedule h2 { text-shadow: 0 2px 8px rgba(0, 0, 0, .75); }
+.friday-sessions { grid-template-columns: repeat(var(--friday-columns), minmax(0, 1fr)); }
+.friday-session {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 12px 18px 14px;
+}
+.friday-session > div:first-child { min-height: 0; overflow: hidden; }
+.friday-session-name, .friday-session-speaker {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.friday-session-name { font-size: 23px; font-weight: 700; line-height: 1.15; }
+.friday-session-speaker { font-size: 19px; line-height: 1.2; margin-top: 4px; opacity: .9; }
+.friday-session-time { display: flex; align-items: baseline; justify-content: space-between; line-height: 1; }
+.friday-session-time small { font-size: 18px; line-height: 1.1; opacity: .8; }
+.friday-session-time bdi { font-size: clamp(30px, calc(40px * var(--iqamah-scale)), 52px); font-weight: 700; line-height: 1; }
+.l11-friday.compact .friday-sessions {
+  width: 100%;
+  max-width: 960px;
+  align-content: start;
+}
+.l11-friday.compact .friday-session {
+  min-height: 108px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  column-gap: 16px;
+  align-items: center;
+  padding: 12px 18px;
+}
+.l11-friday.compact .friday-session-time {
+  flex-direction: column;
+  align-items: flex-end;
+  row-gap: 4px;
+}
+.friday-schedule.dense .friday-session { padding: 7px 12px; }
+.friday-schedule.dense .friday-session-name { font-size: 21px; -webkit-line-clamp: 1; }
+.friday-schedule.dense .friday-session-speaker { font-size: 18px; margin-top: 1px; -webkit-line-clamp: 1; }
+.friday-schedule.dense .friday-session-time bdi { font-size: 31px; }
 
 /* ── Adhan and final minute ── */
 .label { position: absolute; top: 48px; left: 48px; font-size: 48px; line-height: 64px; color: var(--on-surface-variant); }

@@ -26,8 +26,8 @@
         :class="{ 'ju-next': i === nextIndex }"
       >
         <span class="ju-body">
-          <span class="ju-label">
-            {{ s.label }}
+          <span class="ju-label-row">
+            <span class="ju-label">{{ s.label }}</span>
             <span v-if="i === nextIndex" class="ju-chip">{{ T.nextUp }}</span>
           </span>
           <span v-if="s.speaker" class="ju-speaker">
@@ -35,11 +35,14 @@
             <span class="ju-speaker-name">{{ s.speaker }}</span>
           </span>
         </span>
-        <span class="ju-time">{{ s.time }}</span>
+        <span class="ju-when">
+          <small>{{ T.khutbah }}</small>
+          <bdi class="ju-time">{{ s.time }}</bdi>
+        </span>
       </li>
     </ul>
 
-    <div class="ju-foot" v-if="mosqueName">{{ mosqueName }}</div>
+    <div v-if="mosqueName" class="ju-foot">{{ mosqueName }}</div>
   </div>
 </template>
 
@@ -152,12 +155,12 @@ useDebugClock(() => { now.value = debugNow() })
 .ju-head { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; }
 .ju-head h2 {
   margin: 0;
-  font-size: clamp(2.7rem, 7.8vh, 6rem);
+  font-size: clamp(2rem, 6vh, 4.5rem);
   font-weight: 700;
   line-height: 1.1;
 }
 .ju-date {
-  font-size: clamp(1.2rem, 3.15vh, 2.25rem);
+  font-size: clamp(.9rem, 2.5vh, 1.7rem);
   letter-spacing: .14em;
   text-transform: uppercase;
   color: v-bind(accentInk);
@@ -170,8 +173,8 @@ useDebugClock(() => { now.value = debugNow() })
    small print from the back of the hall. Each session is a card that takes its
    share of the height, so two of them fill the board instead of hugging the middle. */
 .ju-root { --ju-s: 1; }
-.ju-n1 { --ju-s: 1.3; }
-.ju-n2 { --ju-s: 1.24; }
+.ju-n1 { --ju-s: 1.15; }
+.ju-n2 { --ju-s: 1.07; }
 .ju-n3 { --ju-s: 1; }
 .ju-n4 { --ju-s: .84; }
 
@@ -188,7 +191,7 @@ useDebugClock(() => { now.value = debugNow() })
 }
 .ju-item {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2.4vw;
   align-items: center;
   padding: 2.6vh 2.2vw;
@@ -212,24 +215,32 @@ useDebugClock(() => { now.value = debugNow() })
   padding-right: 2.8vw;
 }
 
-.ju-body { min-width: 0; display: flex; flex-direction: column; gap: 1vh; }
+.ju-body { min-width: 0; display: flex; flex-direction: column; gap: 0.6vh; }
+.ju-label-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
 .ju-label {
-  font-size: clamp(1.9rem, calc(min(4.3vw, 7vh) * var(--ju-s)), 5.6rem);
+  font-size: clamp(1.35rem, calc(min(3.2vw, 5.3vh) * var(--ju-s)), 3.8rem);
   font-weight: 700;
   line-height: 1.1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ju-chip {
   display: inline-block;
-  margin-inline-start: .8vw;
+  margin-left: .8vw;
   padding: .18em .62em .22em;
   border-radius: 999px;
   background: v-bind(accentColor);
   color: v-bind(onAccent);
-  font-size: .38em;
+  flex: none;
+  font-size: clamp(11px, 1.75vh, 21px);
   font-weight: 800;
   letter-spacing: .14em;
-  vertical-align: .26em;
 }
+[dir='rtl'] .ju-chip { margin-left: 0; margin-right: .8vw; }
 /* The khateeb is the one thing people come to this slide for after the time:
    the label steps back to a kicker and the name carries the line. */
 .ju-speaker {
@@ -237,22 +248,23 @@ useDebugClock(() => { now.value = debugNow() })
   align-items: baseline;
   gap: .9vw;
   min-width: 0;
-  font-size: clamp(1.6rem, calc(min(3.7vw, 6vh) * var(--ju-s)), 4.6rem);
+  font-size: clamp(1.1rem, calc(min(2.45vw, 4.1vh) * var(--ju-s)), 2.8rem);
   font-weight: 600;
+  line-height: 1.18;
   color: v-bind(ink);
 }
 /* A long khateeb name wraps rather than being cut: the card has the height. */
 .ju-speaker-name { min-width: 0; overflow-wrap: anywhere; }
 .ju-speaker-label {
   flex: none;
-  font-size: .46em;
+  font-size: clamp(.7rem, .48em, 1rem);
   font-weight: 800;
   letter-spacing: .14em;
   color: v-bind(accentInk);
 }
 
 .ju-time {
-  font-size: clamp(2.2rem, calc(min(5.4vw, 8.6vh) * var(--ju-s)), 7rem);
+  font-size: clamp(1.7rem, calc(min(4.2vw, 6.5vh) * var(--ju-s)), 5.2rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: v-bind(accentInk);
@@ -261,9 +273,29 @@ useDebugClock(() => { now.value = debugNow() })
   unicode-bidi: isolate;
   line-height: 1;
 }
+.ju-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ju-when small {
+  color: v-bind(muted);
+  font-size: clamp(13px, 2vh, 22px);
+  font-weight: 650;
+  margin-bottom: 0.45em;
+}
+.ju-n4 .ju-item { padding-top: 1.3vh; padding-bottom: 1.3vh; }
+.ju-n4 .ju-label { font-size: clamp(1.1rem, 3.55vh, 2.35rem); }
+.ju-n4 .ju-speaker { font-size: clamp(.95rem, 2.6vh, 1.75rem); }
+.ju-n4 .ju-label, .ju-n4 .ju-speaker-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 
 .ju-foot {
-  font-size: clamp(1.1rem, 2.8vh, 2rem);
+  font-size: clamp(.95rem, 2.4vh, 1.65rem);
   color: v-bind(muted);
   text-align: center;
 }

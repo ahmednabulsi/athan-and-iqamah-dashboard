@@ -38,9 +38,7 @@
         </div>
 
         <div class="l9-head-next">
-          <!-- countdownTotalMinutes targets *_iqamah, so name it: "NEXT - DHUHR"
-               left the viewer guessing whether it meant the adhan or the iqamah. -->
-          <span class="l9-head-next-label">{{ T.nextIqamahIn(nextPrayerName) }}</span>
+          <span class="l9-head-next-label">{{ nextKhutbah ? T.nextKhutbahIn(nextPrayerName) : T.nextIqamahIn(nextPrayerName) }}</span>
           <span class="l9-head-next-row">
             <span class="l9-head-next-cd" :class="{ compact: countdownIsLong }">{{ countdownDisplay }}</span>
             <span v-if="countdownUnit" class="l9-head-next-unit">{{ countdownUnit }}</span>
@@ -61,13 +59,18 @@
         </div>
 
         <template v-for="p in prayerCards" :key="p.rowKey || p.key">
-          <div class="l9-row" :class="{ active: p.isCurrent }">
+          <div class="l9-row" :class="{ active: p.isCurrent, 'is-jumuah': p.isJumuah }">
             <span class="l9-row-namecell">
               <span class="l9-row-name">{{ p.name.toUpperCase() }}</span>
               <span class="l9-row-speaker" v-if="p.speaker">{{ p.speaker }}</span>
             </span>
-            <span class="l9-row-time">{{ p.adhan }}</span>
-            <span class="l9-row-time l9-row-iqamah">{{ p.iqamah }}</span>
+            <span v-if="p.isJumuah" class="l9-row-time l9-row-iqamah l9-khutbah">
+              <small>{{ T.khutbah }}</small><bdi>{{ p.iqamah }}</bdi>
+            </span>
+            <template v-else>
+              <span class="l9-row-time">{{ p.adhan }}</span>
+              <span class="l9-row-time l9-row-iqamah">{{ p.iqamah }}</span>
+            </template>
           </div>
 
           <!-- Sunrise belongs between Fajr and Dhuhr, where it actually falls in the
@@ -129,6 +132,7 @@ import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Focus-screen scrim: its color and how far it covers the board. Dark mode keeps
   // the original night ground regardless of what is picked here.
   focusBg:      { type: String, default: '#000000' },
@@ -250,10 +254,12 @@ const { lang, dir, T, localeTag, dateLocale } = useLayoutLang(props, {
   en: {
     untilIqamah: 'UNTIL IQAMAH', untilKhutbah: 'UNTIL KHUTBAH', minShort: 'min', hourShort: 'h', minuteShort: 'm',
     nextIqamahIn: name => `${name} IQAMAH IN`,
+    nextKhutbahIn: name => `${name} KHUTBAH IN`,
   },
   ar: {
     untilIqamah: 'حتى الإقامة', untilKhutbah: 'حتى الخطبة', minShort: 'دقيقة', hourShort: 'س', minuteShort: 'د',
     nextIqamahIn: name => `الإقامة بعد — ${name}`,
+    nextKhutbahIn: name => `الخطبة بعد — ${name}`,
   },
 })
 
@@ -337,15 +343,17 @@ const sunriseTime = computed(() => {
 })
 
 // ── Countdown (compact time to next iqamah) ─────────────────────────────────
+const nextKhutbah = computed(() =>
+  props.nextPrayerKey === 'dhuhr' ? nextJumuahAt(props.jumuahPrayers, now.value) : null
+)
+
 const countdownTotalMinutes = computed(() => {
   if (!props.nextPrayerKey || !props.prayerData) return null
   const p = PRAYERS.find(x => x.key === props.nextPrayerKey)
   if (!p) return null
   const raw = props.prayerData[p.key + '_iqamah']
-  if (!raw) return null
-  // A Jumu'ah session counts down to its khutbah; Dhuhr's iqamah may be long past.
-  const khutbah = props.nextPrayerKey === 'dhuhr' ? nextJumuahAt(props.jumuahPrayers, now.value) : null
-  const target = khutbah || getNextPrayerDateTime(raw, p.isFajr, p.isDhuhr, now.value)
+  const target = nextKhutbah.value || (raw && getNextPrayerDateTime(raw, p.isFajr, p.isDhuhr, now.value))
+  if (!target) return null
   const diff   = target - now.value
   if (diff <= 0) return 0
   return Math.ceil(diff / 60000)
@@ -384,6 +392,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -396,6 +405,7 @@ const {
 const manualView = ref(null)     // null = automatic, true = focus, false = table
 
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return nightFocusActive.value || awaitingIqamah.value || showFocus.value
@@ -750,6 +760,16 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   text-overflow: ellipsis;
 }
 .l9-row.active .l9-row-speaker { color: rgba(255, 255, 255, 0.88); }
+.l9-row.is-jumuah .l9-row-name {
+  font-size: clamp(1rem, 3.1vh, 2.4rem);
+  letter-spacing: 0.04em;
+}
+.l9-row.is-jumuah .l9-row-name,
+.l9-row.is-jumuah .l9-row-speaker {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .l9-row-time {
   font-size: calc(clamp(1.5rem, 6.4vh, 4.4rem) * v-bind(adhanScale));
@@ -767,6 +787,16 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 }
 .l9-row.active .l9-row-time,
 .l9-row.active .l9-row-iqamah { color: #fff; }
+.l9-khutbah {
+  grid-column: span 2;
+  white-space: nowrap;
+}
+.l9-khutbah small {
+  font-size: 0.43em;
+  font-weight: 650;
+  margin-right: 0.65em;
+}
+[dir='rtl'] .l9-khutbah small { margin-right: 0; margin-left: 0.65em; }
 
 /* Sunrise is informational, not a prayer - shorter row, recessed. */
 .l9-row-sun {

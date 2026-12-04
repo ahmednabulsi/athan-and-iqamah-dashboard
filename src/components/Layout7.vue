@@ -41,6 +41,10 @@
     <!-- Countdown bottom bar. On Friday it also carries the sessions, parked on its
          trailing side so the countdown itself stays centred on the board. -->
     <div class="l7-countdown" :class="{ 'has-jumuah': jumuahSessions.length }">
+      <div v-if="nextKhateeb" class="l7-next-khateeb">
+        <span>{{ T.khateeb }}</span>
+        <strong>{{ nextKhateeb }}</strong>
+      </div>
       <div class="l7-cd-main">
         <div class="l7-cd-label">{{ countdownLabel }}</div>
         <div class="l7-cd-val">{{ countdown.text }}</div>
@@ -54,7 +58,7 @@
         >
           <div class="l7-jumuah-name">{{ s.name }}</div>
           <div class="l7-jumuah-time">{{ s.time }}</div>
-          <div class="l7-jumuah-speaker" v-if="s.speaker">{{ s.speaker }}</div>
+          <div class="l7-jumuah-speaker" v-if="s.speaker && !(s.isNext && nextKhateeb)">{{ s.speaker }}</div>
         </div>
       </div>
     </div>
@@ -100,12 +104,13 @@ import PhotoBackdrop from './PhotoBackdrop.vue'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { formatClock, formatHijriLocalized, getPrayerDateTime, getNextPrayerDateTime } from '../utils/prayerTime.js'
-import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, nextJumuahIndex } from '../utils/jumuah.js'
+import { withJumuahRows, jumuahName, jumuahDate, nextJumuahAt, upcomingJumuahIndex } from '../utils/jumuah.js'
 import { hexToRgb, mixHex, resolveThemedColor, toRgba } from '../utils/colorAdjust.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
 import { clampCqi } from '../utils/cssUnits'
 
 const props = defineProps({
+  showMainSchedule: Boolean,
   // Focus-screen scrim: its color and how far it covers the board. Dark mode keeps
   // its own night palette regardless — see FocusScreen.vue.
   focusBg:      { type: String, default: '#000000' },
@@ -245,7 +250,7 @@ const prayers = computed(() =>
 /** Friday's sessions for the strip beside the countdown. Empty on any other day. */
 const jumuahSessions = computed(() => {
   const list = props.jumuahPrayers || []
-  const nextIdx = nextJumuahIndex(list, now.value)
+  const nextIdx = upcomingJumuahIndex(list, now.value)
   return list.map((s, i) => ({
     key:     `jumuah-${i}`,
     name:    jumuahName(s, { lang: lang.value, index: i, count: list.length, label: T.value.jumuah }),
@@ -254,6 +259,10 @@ const jumuahSessions = computed(() => {
     isNext:  i === nextIdx,
   }))
 })
+
+const nextKhateeb = computed(() =>
+  props.nextPrayerKey === 'dhuhr' ? (jumuahSessions.value.find(s => s.isNext)?.speaker || '') : ''
+)
 
 const clock = computed(() =>
   formatClock(now.value, { hour12: hour12.value, seconds: props.showSeconds, locale: localeTag.value })
@@ -292,6 +301,7 @@ const {
   todayPrayerData:        () => props.todayPrayerData,
   nextPrayerKey:          () => props.nextPrayerKey,
   jumuahPrayers:          () => props.jumuahPrayers,
+  focusIntervalSec:       () => props.focusIntervalSec,
   nightFocusAfterIshaMin: () => props.nightFocusAfterIshaMin,
   countdownFor:           () => props.countdownFor,
   darkMode:               () => props.darkMode,
@@ -301,6 +311,7 @@ const {
 
 const manualView = ref(null)     // null = automatic, true = focus, false = cards
 const focusVisible = computed(() => {
+  if (props.showMainSchedule) return false
   if (manualView.value !== null) return manualView.value
   // awaitingIqamah holds the screen from the adhan to the iqamah.
   return nightFocusActive.value || awaitingIqamah.value || showFocus.value
@@ -549,25 +560,49 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
 }
 
 /* ── Friday sessions ─────────────────────────── */
-/* The bar becomes a row: the countdown keeps its place at the head of it and the
-   sessions sit alongside, rather than one drawn over the other. The countdown gives
-   up some size for them — four sessions and a 10vw clock do not share 1280px. */
+/* Equal side columns keep the timer centred regardless of the number of sessions. */
 .l7-countdown.has-jumuah {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: clamp(14px, 2.5vw, 44px);
+  gap: clamp(6px, 1.1vw, 18px);
 }
+.l7-countdown.has-jumuah .l7-cd-main { grid-column: 2; grid-row: 1; }
 .l7-countdown.has-jumuah .l7-cd-val { font-size: calc(clamp(30px, 5.5vw, 64px) * v-bind(countdownScale)); }
+.l7-next-khateeb {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  text-align: start;
+  padding: 0 clamp(6px, 2vw, 22px);
+  min-width: 0;
+}
+.l7-next-khateeb span {
+  display: block;
+  color: v-bind(resolvedAccent);
+  font-size: clamp(10px, 1.3vw, 16px);
+  font-weight: 700;
+  margin-bottom: 0.35em;
+}
+.l7-next-khateeb strong {
+  color: v-bind(resolvedText);
+  font-size: clamp(16px, 2.45vw, 30px);
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .l7-jumuah {
-  display: flex;
-  align-items: stretch;
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(76px, 100%), 1fr));
   gap: clamp(6px, 0.8vw, 14px);
   min-width: 0;
 }
 .l7-jumuah-item {
-  min-width: clamp(74px, 8vw, 120px);
-  max-width: clamp(110px, 13vw, 190px);
+  min-width: 0;
   padding: clamp(4px, 0.6vh, 9px) clamp(6px, 0.8vw, 14px);
   border: 1px solid v-bind(resolvedCardBorder);
   border-radius: 10px;
@@ -583,9 +618,11 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   font-weight: 700;
   color: v-bind(resolvedText);
   letter-spacing: 1px;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .l7-jumuah-time {
   font-size: clamp(17px, 1.9vw, 30px);
@@ -604,6 +641,7 @@ useDebugClock(() => { now.value = debugNow() }, toggleView)
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   overflow: hidden;
 }
 .l7-jumuah-item.active .l7-jumuah-name,

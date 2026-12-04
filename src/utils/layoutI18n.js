@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import { withPrayerNames } from './mosqueOverrides.js'
 
 /**
  * Shared English/Arabic strings for the dashboard layouts.
@@ -15,7 +16,7 @@ export const LAYOUT_TEXT = {
     adhanCaps: 'ADHAN', iqamahCaps: 'IQAMAH', sunriseCaps: 'SUNRISE',
     next: 'NEXT PRAYER', remaining: 'Remaining', in: 'in',
     adhanIn: 'ADHAN IN', iqamahIn: 'IQAMAH IN', khutbahIn: 'KHUTBAH IN',
-    jumuah: "Jumu'ah", khateeb: 'KHATEEB', khutbahStartsAt: 'KHUTBAH STARTS AT',
+    jumuah: "Jumu'ah", khateeb: 'KHATEEB', khutbah: 'Khutbah', khutbahStartsAt: 'KHUTBAH STARTS AT',
     tomorrow: 'Tomorrow', nowPlaying: 'Now Playing',
     mute: 'Mute adhan', unmute: 'Unmute adhan', mosqueLogo: 'Mosque logo',
   },
@@ -25,7 +26,7 @@ export const LAYOUT_TEXT = {
     adhanCaps: 'الأذان', iqamahCaps: 'الإقامة', sunriseCaps: 'الشروق',
     next: 'الصلاة القادمة', remaining: 'المتبقي', in: 'بعد',
     adhanIn: 'الأذان بعد', iqamahIn: 'الإقامة بعد', khutbahIn: 'الخطبة بعد',
-    jumuah: 'الجمعة', khateeb: 'الخطيب', khutbahStartsAt: 'تبدأ الخطبة',
+    jumuah: 'الجمعة', khateeb: 'الخطيب', khutbah: 'الخطبة', khutbahStartsAt: 'تبدأ الخطبة',
     tomorrow: 'غداً', nowPlaying: 'يُبثّ الآن',
     mute: 'كتم الأذان', unmute: 'تشغيل الأذان', mosqueLogo: 'شعار المسجد',
   },
@@ -49,7 +50,8 @@ export const AR_LOCALE = 'ar-u-nu-latn'
 export function useLayoutLang(props, extra = null) {
   const lang = computed(() => (props.lang === 'ar' ? 'ar' : 'en'))
   const dir = computed(() => (lang.value === 'ar' ? 'rtl' : 'ltr'))
-  const T = computed(() => ({ ...LAYOUT_TEXT[lang.value], ...(extra?.[lang.value] || {}) }))
+  // A mosque's own prayer names (set from a screen's edit panel) win over both.
+  const T = computed(() => withPrayerNames({ ...LAYOUT_TEXT[lang.value], ...(extra?.[lang.value] || {}) }))
   const localeTag = computed(() => (lang.value === 'ar' ? AR_LOCALE : 'en-US'))
   const dateLocale = computed(() => (lang.value === 'ar' ? AR_LOCALE : []))
   return { lang, dir, T, localeTag, dateLocale }
