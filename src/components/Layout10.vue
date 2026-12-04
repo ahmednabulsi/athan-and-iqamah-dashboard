@@ -189,12 +189,14 @@ const props = defineProps({
   darkMode:        { type: Boolean, default: false },
 })
 
+// Served with the dashboard. The old raw.githubusercontent.com copies are gone (404),
+// which left this layout without photos and made Vega show "No internet".
 const IMAGES = {
-  fajr:    'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/madina-1.jpg',
-  dhuhr:   'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/aqsa-1.jpg',
-  asr:     'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/makka-1.jpg',
-  maghrib: 'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/aqsa-2.jpg',
-  isha:    'https://raw.githubusercontent.com/ahmednabulsi/weekly-scraper/refs/heads/main/prayer-times/assets/madina-2.jpg',
+  fajr:    '/prayer-dash/assets/madina-1.jpg',
+  dhuhr:   '/prayer-dash/assets/frame-aqsa.jpg',
+  asr:     '/prayer-dash/assets/frame-makkah.jpg',
+  maghrib: '/prayer-dash/assets/frame-dome-of-the-rock.jpg',
+  isha:    '/prayer-dash/assets/frame-madinah-sunset.jpg',
 }
 
 const PRAYERS = [
