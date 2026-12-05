@@ -1,7 +1,7 @@
 <template>
   <section class="card">
     <header class="head">
-      <button type="button" class="back" aria-label="Back" @click="$emit('back')">←</button>
+      <button type="button" class="back" :aria-label="t('back')" @click="$emit('back')" v-html="BACK_ICON"></button>
       <span class="t">{{ title }}</span>
     </header>
     <div class="body">
@@ -9,28 +9,26 @@
     </div>
   </section>
 
-  <!-- Fixed to the viewport bottom, not part of the page's own scroll: a step whose
-       field list runs long must not be able to push Save/Skip below the fold. The
-       page's own bottom padding (App.vue's .wrap) leaves room so scrolled content
-       never sits behind this bar. -->
-  <div class="fixed-footer">
-    <div class="fixed-footer-inner">
-      <footer class="actions">
-        <button type="button" class="ghost" @click="$emit('skip')">Skip</button>
-        <button type="button" class="primary" :disabled="busy" @click="$emit('continue')">
-          {{ busy ? 'Saving…' : continueLabel }}
-        </button>
-      </footer>
-      <button type="button" class="skip-all" @click="$emit('skip-all')">Skip remaining setup</button>
-    </div>
-  </div>
+  <FixedFooter>
+    <footer class="actions">
+      <button type="button" class="ghost" @click="$emit('skip')">{{ t('skip') }}</button>
+      <button type="button" class="primary" :disabled="busy" @click="$emit('continue')">
+        {{ busy ? t('saving') : continueLabel }}
+      </button>
+    </footer>
+    <button type="button" class="skip-all" @click="$emit('skip-all')">{{ t('skipAll') }}</button>
+  </FixedFooter>
 </template>
 
 <script setup>
+import { t } from '../i18n.js'
+import { BACK_ICON } from '../icons.js'
+import FixedFooter from './FixedFooter.vue'
+
 defineProps({
   title: { type: String, required: true },
   busy: { type: Boolean, default: false },
-  continueLabel: { type: String, default: 'Save & continue' }
+  continueLabel: { type: String, default: '' }
 })
 defineEmits(['skip', 'continue', 'skip-all', 'back'])
 </script>
@@ -46,28 +44,27 @@ defineEmits(['skip', 'continue', 'skip-all', 'back'])
 }
 .back {
   width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--bg); color: var(--ink); font-size: 16px; cursor: pointer;
-  flex: 0 0 auto;
+  background: var(--bg); color: var(--ink); cursor: pointer;
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
 }
-.t { font-size: 16px; font-weight: 600; }
+.back :deep(svg) { width: 18px; height: 18px; display: block; }
+/* "Back" is a direction, not a side: in Arabic the previous step is to the right.
+   Same reason as SectionCard's caret - the '←' this replaced was mirrored by the
+   text renderer itself, which is not something a stylesheet can see or control. */
+[dir="rtl"] .back :deep(svg) { transform: scaleX(-1); }
+.t { font-size: var(--text-body); font-weight: 600; }
 .body { padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
 
-.fixed-footer {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  background: var(--bg);
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.fixed-footer-inner { max-width: 560px; margin: 0 auto; padding: 0 16px; }
 .actions { display: flex; gap: 10px; padding-top: 14px; }
 .ghost, .primary {
-  flex: 1; height: 46px; border-radius: 12px; border: none; cursor: pointer; font-size: 15px;
+  flex: 1; height: 46px; border-radius: 12px; border: none; cursor: pointer;
+  font: inherit;
 }
 .ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
 .primary { background: var(--accent); color: #fff; font-weight: 600; }
 .primary:disabled { opacity: .6; cursor: default; }
 .skip-all {
   display: block; margin: 8px auto 10px; background: none; border: none; cursor: pointer;
-  color: var(--muted); font-size: 13px; text-decoration: underline;
+  color: var(--muted); font-size: var(--text-footnote); text-decoration: underline;
 }
 </style>

@@ -6,6 +6,7 @@
     "build": "rm -rf ../public/prayer-dash/_assets && vite build"
   },
   "dependencies": {
+    "adhan": "^4.4.6",
     "vue": "^3.5.0"
   },
   "devDependencies": {

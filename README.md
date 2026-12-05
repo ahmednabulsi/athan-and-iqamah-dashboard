@@ -44,7 +44,9 @@ Swap `bg=` to try each one:
 | `layout-10` | Calligraphy Gallery |
 | `layout-11` | Prayer Frame |
 | `layout-12` | Iqamah Board, a letter board of iqamah times in the mosque's own wording |
-| `layout-13` | Salah Stars, a prayer tracker for children |
+| `layout-13` | Salah Stars, a prayer tracker for children: the five prayers along the sun's path |
+| `layout-14` | Salah Stars "Toon Town": the same tracker drawn as a cartoon |
+| `layout-15` | Salah Stars "Star Cards": the same tracker as five prayer cards |
 
 ### Useful parameters
 
@@ -105,6 +107,7 @@ the five iqamah times from the feed.
 | `l12_rotation` | `true` | Let the events and Jumu'ah slides rotate in. Off by default |
 | `l12_frame_token` | token | Pairs the screen for editing; moved to localStorage and removed from the URL at once |
 | `l12_can_pair` | `true` | Set by the Android TV app, which can pair the screen itself |
+| `l12_turn` | `0deg`, `90deg`, `270deg` | Draw the board turned, for a TV hung on its side. Default `0deg` |
 
 A paired screen can edit iqamah times, prayer names and Jumu'ah with the mosque's
 6-digit PIN. The editor works on every layout, not only the board. Names and Jumu'ah
@@ -120,8 +123,12 @@ replaces the scraper feed's.
 | `l13_name` | text | The child's name, for the greeting |
 | `l13_rakah` | `true`, `false` | Show the rak'ah count rather than the iqamah time. Default `true` |
 | `l13_sound` | `true`, `false` | Tap and celebration chimes. Default `true` |
-| `l13_ground` | hex colour | Page background. Default `#131A35` |
 | `l13_dua_seconds` | seconds | How often the reminder line changes; `0` keeps the first one. Default `20` |
+
+Layouts 14 and 15 take the same parameters with their own prefix (`l14_lang`,
+`l15_name`, and so on). Layout 15 also takes `l15_ground`, a hex colour for the page
+background (default `#131A35`). All three layouts share the child's stars, so changing
+the look keeps them.
 
 `debug=1` is the quickest way to test prayer transitions — it lets you move the clock
 rather than waiting for a real adhan.

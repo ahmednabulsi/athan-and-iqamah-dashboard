@@ -1,7 +1,7 @@
 <template>
   <div ref="boardEl" class="board" :style="styleVars" :dir="dir"
     :data-interrupt-swipe="interruptInProgress ? '' : null"
-    :class="{ 'countdown-swipe': phase === 'countdown' && !styleOpen, kbd: kbdMode }"
+    :class="{ 'countdown-swipe': phase === 'countdown' && !styleOpen, kbd: kbdMode, turned: turned }"
     @click="wake" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="gesture = null">
     <!-- An optional photo behind the board. Dimmed by default and heavily: this is a
          letter board read from across a hall, and a photo at full strength turns every
@@ -56,7 +56,7 @@
         </div>
       </div>
       <div class="ov-name">{{ next.label }}</div>
-      <div class="ov-silence">
+      <div v-if="phoneOn" class="ov-silence">
         <svg class="phone" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="6" y="2" width="12" height="20" rx="2.6" />
           <line class="thin" x1="10.2" y1="5.1" x2="13.8" y2="5.1" />
@@ -64,7 +64,7 @@
           <line class="cut" x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
           <line class="slash" x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
         </svg>
-        <span>Please silence your phone</span>
+        <span>{{ phoneText }}</span>
       </div>
     </div>
 
@@ -77,7 +77,7 @@
         <line class="cut" x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
         <line class="slash" x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
       </svg>
-      <div class="ov-big">Please silence your phone</div>
+      <div class="ov-big">{{ phoneText }}</div>
         <div class="ov-sub">{{ justPassed ? justPassed.label : '' }} iqamah</div>
     </div>
 
@@ -164,6 +164,7 @@
  * See docs/iqamah-board-plan.md.
  */
 import { computed, ref, reactive, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { phoneNoticeOn, phoneNoticeText } from '../utils/phoneNotice.js'
 import { resolveRow, parseClock, BINDABLE, nextIqamah } from '../utils/board.js'
 import { debugNow, useDebugClock } from '../utils/debugClock.js'
 import { isSwipe, swipeStart } from '../utils/swipe.js'
@@ -223,6 +224,9 @@ const props = defineProps({
   // Nudges the sheet a pixel or two over the course of an hour. These screens
   // show the same words for weeks; static pixels burn in.
   drift:  { type: [String, Number], default: 1 },
+  // '0deg', or '90deg' / '270deg' for a TV hung on its side: the board then draws
+  // itself into a portrait box turned to read upright.
+  turn:   { type: String, default: '0deg' },
 
   // ── Background photo ──────────────────────────────────────────────────────
   // Empty by default, so a board that never asks for one looks exactly as it did.
@@ -307,11 +311,14 @@ const timing = computed(() => props.board?.timing || {})
  */
 const leadMin = computed(() => padNum(frameStyle.value.countdownLead,
   padNum(timing.value.countdownLead, padNum(props.countdownLead, 1))))
+const phoneOn = computed(() => phoneNoticeOn(true))
+const phoneText = computed(() => phoneNoticeText(props.lang))
 const holdMin = computed(() => padNum(frameStyle.value.silenceHold,
   padNum(timing.value.silenceHold, padNum(props.silenceHoldMin, 1))))
 
 const phase = computed(() => {
-  if (holdMin.value > 0 && justPassed.value && justPassed.value.since <= holdMin.value) return 'silence'
+  // The notice after iqamah is nothing but the phone message, so it goes with it.
+  if (phoneOn.value && holdMin.value > 0 && justPassed.value && justPassed.value.since <= holdMin.value) return 'silence'
   if (leadMin.value > 0 && next.value && next.value.minsLeft <= leadMin.value) return 'countdown'
   return 'board'
 })
@@ -732,6 +739,7 @@ function persistStyle () {
 const boardEl = ref(null)
 const sheetEl = ref(null)
 const landscape = ref(false)
+const turned = computed(() => props.turn === '90deg' || props.turn === '270deg')
 const fit = ref(1)
 const FIT_MAX = 2.6
 const FIT_FILL = 0.86   // of the screen height, leaving a margin top and bottom
@@ -818,6 +826,7 @@ const styleVars = computed(() => ({
   '--dy': driftPx.value.y + 'px',
   '--photo-dim': String(Math.min(100, Math.max(0, padNum(props.bgDim, 65))) / 100),
   '--fit': String(fit.value),
+  '--turn': turned.value ? props.turn : '0deg',
   // The name grows less than the rows: at full fit a short board's name breaks
   // one word per line ("AL-" / "NOOR") in the narrow left panel.
   '--title-fit': String(Math.min(fit.value, 1.35)),
@@ -859,6 +868,17 @@ watch(countdownKey, () => { countdownDismissed.value = false })
   );
 }
 .board.countdown-swipe { touch-action: none; }
+/* Turned for a TV on its side: a portrait box (screen height wide, screen width
+   tall) rotated about the screen's centre. vmin sizes are unchanged by the swap,
+   and clientWidth/Height stay untransformed, so the fit sees a portrait board. */
+.board.turned {
+  position: fixed;
+  top: 50%; left: 50%; right: auto; bottom: auto;
+  width: 100vh;
+  height: 100vw;
+  transform: translate(-50%, -50%) rotate(var(--turn));
+  transform-origin: center center;
+}
 
 /* Dimming alone cannot save a time that lands on a bright minaret: the photo has
    detail at every scale, and the board has to stay readable from the back of the

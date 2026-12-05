@@ -13,11 +13,33 @@
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
   }
 }
+/*
+ * Type scale: iOS's own, which is also what apple.com serves a phone - 17px body at
+ * ~1.47, secondary text at 15, captions at 13. The page was built on a 16px body with
+ * most of its text at 13-14, which read as small on a phone held at arm's length -
+ * and this page is read at arm's length, next to a display on a wall.
+ *
+ * Hierarchy here comes from weight and colour, not size, the same way Apple's does:
+ * a row title and the label under it are both 17, one semibold ink and one muted.
+ */
+:root {
+  --text-title: 22px;     /* iOS title2 - the hero name */
+  --text-body: 17px;      /* body: labels, control text, row titles */
+  --text-subhead: 15px;   /* the second line under a title; help text */
+  --text-footnote: 13px;  /* group headers, captions under a swatch */
+  --text-caption: 12px;   /* the one line of small print under the save bar */
+}
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  font: var(--text-body)/1.47 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", sans-serif;
 }
 #app { min-height: 100vh; }
-button, input { font: inherit; color: inherit; }
+/* `select` belongs in this list as much as the others: without it a dropdown renders
+   at the UA's own 13.3px - the smallest text on the page was the one thing on it that
+   says what the display is actually set to. It also crossed iOS Safari's 16px line,
+   below which focusing a control zooms the whole page. */
+button, input, select, textarea { font: inherit; color: inherit; }

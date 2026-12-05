@@ -323,6 +323,10 @@
       :adhan-scale="l11AdhanScale"
       :iqamah-scale="l11IqamahScale"
       :card-style="l11CardStyle"
+      :card-color="l11CardColor"
+      :card-text-color="l11CardText"
+      :card-labels="l11CardLabels"
+      :show-logo="l11ShowLogo"
       :card-opacity="l11CardOpacity"
       :contrast="l11Contrast"
       :bg-image="l11BgImage"
@@ -361,6 +365,7 @@
       :time-scale="l12TimeScale"
       :pad-top="l12PadTop"
       :pad-left="l12PadLeft"
+      :turn="l12Turn"
       :pad-right="l12PadRight"
       :countdown-lead="l12CountdownLead"
       :silence-hold-min="l12SilenceHold"
@@ -380,8 +385,30 @@
       :child-name="l13Name"
       :show-rakah="l13Rakah"
       :sound="l13Sound"
-      :ground="l13Ground"
       :dua-seconds="l13DuaSeconds"
+      v-bind="displayProps"
+    />
+    <Layout14
+      v-else-if="bgParam === 'layout-14'"
+      :prayer-data="prayerData"
+      :jumuah-prayers="fridayJumuah"
+      :lang="l14Lang"
+      :child-name="l14Name"
+      :show-rakah="l14Rakah"
+      :sound="l14Sound"
+      :dua-seconds="l14DuaSeconds"
+      v-bind="displayProps"
+    />
+    <Layout15
+      v-else-if="bgParam === 'layout-15'"
+      :prayer-data="prayerData"
+      :jumuah-prayers="fridayJumuah"
+      :lang="l15Lang"
+      :child-name="l15Name"
+      :show-rakah="l15Rakah"
+      :sound="l15Sound"
+      :ground="l15Ground"
+      :dua-seconds="l15DuaSeconds"
       v-bind="displayProps"
     />
     <PrayerInterrupt
@@ -509,6 +536,8 @@ import Layout10 from './components/Layout10.vue'
 import Layout11 from './components/Layout11.vue'
 import Layout12 from './components/Layout12.vue'
 import Layout13 from './components/Layout13.vue'
+import Layout14 from './components/Layout14.vue'
+import Layout15 from './components/Layout15.vue'
 import { decodeBoard, defaultBoard } from './utils/board.js'
 import { mosqueOverrides, setOverridesFromBoard, boardJumuahAsSessions, withPrayerNames } from './utils/mosqueOverrides.js'
 import PrayerInterrupt from './components/PrayerInterrupt.vue'
@@ -532,6 +561,7 @@ import {
   slideDue as rotationSlideDue, slideTurn, slotTick,
   setRotationInterval, setSlideReady, holdRotation, skipSlideSlot,
 } from './utils/viewRotation.js'
+import { setPhoneNotice } from './utils/phoneNotice.js'
 import {
   trackSession, trackAthanPlayed, trackAthanMuted, trackAthanUnmuted,
   trackMosqueSelected, trackRadioStarted, trackRadioStopped,
@@ -663,14 +693,34 @@ const l12Drift  = ref(params.get('l12_drift')  || '1')
 const l12BgImage = ref(imageParamOrDefault('l12_bg_image', ''))
 const l12BgDim   = ref(params.get('l12_bg_dim') || '65')
 const l12Board  = ref(decodeBoard(params.get('l12_board')))
+// A TV hung on its side: the board draws itself turned 90° or 270° so it reads
+// upright (the same idea as layout-5's rotation). Set by the setup wizard after a
+// live check, or from the toolbar.
+setPhoneNotice(params.get('phone_notice'), params.get('phone_notice_text'))
+const turnValue = v => (v === '90deg' || v === '270deg') ? v : '0deg'
+const l12Turn   = ref(turnValue(params.get('l12_turn')))
 
 // Layout 13 (Salah Stars, for kids). The stars themselves live in localStorage.
 const l13Lang       = layoutLang('l13_lang')
 const l13Name       = ref(params.get('l13_name') || '')
 const l13Rakah      = ref(params.get('l13_rakah') !== 'false')
 const l13Sound      = ref(params.get('l13_sound') !== 'false')
-const l13Ground     = ref(params.get('l13_ground') || '#131A35')
 const l13DuaSeconds = ref(params.get('l13_dua_seconds') || '20')
+
+// Layout 14 (Salah Stars "Toon Town", for kids). Same game and stars as layout 13.
+const l14Lang       = layoutLang('l14_lang')
+const l14Name       = ref(params.get('l14_name') || '')
+const l14Rakah      = ref(params.get('l14_rakah') !== 'false')
+const l14Sound      = ref(params.get('l14_sound') !== 'false')
+const l14DuaSeconds = ref(params.get('l14_dua_seconds') || '20')
+
+// Layout 15 (Salah Stars "Star Cards", the original kids card board). Same stars.
+const l15Lang       = layoutLang('l15_lang')
+const l15Name       = ref(params.get('l15_name') || '')
+const l15Rakah      = ref(params.get('l15_rakah') !== 'false')
+const l15Sound      = ref(params.get('l15_sound') !== 'false')
+const l15Ground     = ref(params.get('l15_ground') || '#131A35')
+const l15DuaSeconds = ref(params.get('l15_dua_seconds') || '20')
 
 // A hosted board wins over an inline one, and is re-read on the same cadence as
 // the rest of the dashboard so a publish reaches the wall within a minute.
@@ -697,6 +747,15 @@ function onBoardSave () {
  * (3) is what makes this a normal layout rather than something needing per-mosque
  * configuration in tv-settings.json.
  */
+// Saved mosque. Declared before the board code: derivedBoardUrl() runs during setup and
+// reads mosqueUrl, so declaring it later threw a TDZ ReferenceError whenever the page
+// opened without ?mosque= (blank screen on Vega and in plain browsers).
+const LS_URL  = 'prayer_dash_mosque_url'
+const LS_NAME = 'prayer_dash_mosque_name'
+const LS_ID   = 'prayer_dash_mosque_id'
+const mosqueUrl  = ref(params.get('mosque') || localStorage.getItem(LS_URL)  || '')
+const mosqueId   = ref(params.get('mid')    || localStorage.getItem(LS_ID)   || '')
+
 const BOARD_API = 'https://getathan.com/api/board.php'
 
 /** The mosque the board belongs to, taken from the feed URL already in play. */
@@ -830,6 +889,10 @@ if (l12BoardUrl) {
 }
 const l11Accent       = ref(params.get('l11_accent')       || '#8fd8a8')
 const l11CardStyle    = ref(params.get('l11_card_style')   || 'dark')
+const l11CardColor    = ref(params.get('l11_card_color')   || '')
+const l11CardText     = ref(params.get('l11_card_text')    || '')
+const l11CardLabels   = ref(params.get('l11_card_labels')  || 'both')
+const l11ShowLogo     = ref(params.get('l11_show_logo') !== 'off')
 const l11CardOpacity  = ref(params.get('l11_card_opacity') || '100')
 const l11Contrast     = ref(params.get('l11_contrast')     || '')
 const l11BgImage      = ref(imageParamOrDefault('l11_bg_image', l11DefaultBgImage))
@@ -1027,11 +1090,6 @@ const l4Photo  = photoRef('l4')
 const l7Photo  = photoRef('l7')
 const l10Photo = photoRef('l10')
 
-const LS_URL  = 'prayer_dash_mosque_url'
-const LS_NAME = 'prayer_dash_mosque_name'
-const LS_ID   = 'prayer_dash_mosque_id'
-const mosqueUrl  = ref(params.get('mosque') || localStorage.getItem(LS_URL)  || '')
-const mosqueId   = ref(params.get('mid')    || localStorage.getItem(LS_ID)   || '')
 
 // Offline-first cache of the full fetched prayer-data document, keyed by mosque URL, so the
 // dashboard can paint last-known times instantly on launch and then revalidate in the background.
@@ -1074,7 +1132,9 @@ const isCalculatedMosque = !!(calcLat && calcLng)
 const DEFAULT_MOSQUE_URL = 'https://getathan.com/api/prayers.php?id=E5Av2wAX' // alnoor
 const isSetupMode = params.get('setup') === 'true'
 const isNativeSetupMode = params.get('native_setup') === 'true'
-const showSearch  = ref(!isNativeSetupMode && (isSetupMode || !mosqueUrl.value))
+// A calculated display has no mosque feed by design: lat/lng on the URL is its
+// whole setup, so it never falls into the search.
+const showSearch  = ref(!isNativeSetupMode && !isCalculatedMosque && (isSetupMode || !mosqueUrl.value))
 
 const quietHoursEnabled = params.get('quiet_hours') === 'true'
 const quietFrom         = params.get('quiet_from') || '22:00'
@@ -1102,7 +1162,10 @@ const MCA_NAMES = ['MCA', 'Masjid Al-Noor (MCA)', 'Muslim Community Association'
 const isMcaMosque = computed(() =>
   MCA_IDS.includes(mosqueId.value) || MCA_NAMES.includes(mosqueName.value)
 )
-const mosqueLogoSrc = computed(() => l5LogoUrl.value.trim() || (isMcaMosque.value ? mcaLogoPng : ''))
+// The mosque's own logo, uploaded from a phone to the TV app and served by it from
+// its local origin (BrandingStore). A Layout 5 logo URL still wins; MCA keeps its own.
+const uploadedLogo = String(params.get('mosque_logo') || '')
+const mosqueLogoSrc = computed(() => l5LogoUrl.value.trim() || uploadedLogo || (isMcaMosque.value ? mcaLogoPng : ''))
 const logoWidthRefByLayout = {
   'layout-1': l1LogoWidth,
   'layout-2': l2LogoWidth,
@@ -1291,6 +1354,8 @@ const interruptLang = computed(() => ({
   'layout-11': l11Lang.value,
   'layout-12': l12Lang.value,
   'layout-13': l13Lang.value,
+  'layout-14': l14Lang.value,
+  'layout-15': l15Lang.value,
 }[bgParam] || mainLang.value))
 /** The active layout's accent, so the overlay reads as part of it. */
 const interruptAccent = computed(() => ({
@@ -1304,6 +1369,8 @@ const interruptAccent = computed(() => ({
   'layout-9':  l9AccentColor.value,
   'layout-10': l10AccentColor.value,
   'layout-13': '#F5C451',
+  'layout-14': '#FFD64F',
+  'layout-15': '#F5C451',
 }[bgParam] || '#E8A020'))
 
 /**
@@ -1342,7 +1409,7 @@ const interruptText = computed(() => ({
 // scraper feed; the feed is the fallback for a mosque that never set one.
 const jumuahFeed = ref([])
 const jumuahPrayers = computed(() =>
-  mosqueOverrides.jumuah.length ? boardJumuahAsSessions(mosqueOverrides.jumuah) : jumuahFeed.value)
+  mosqueOverrides.jumuah.length ? boardJumuahAsSessions(mosqueOverrides.jumuah, jumuahFeed.value) : jumuahFeed.value)
 /** The same list in the board's shape ({ label, value, venue? }). */
 const effectiveJumuah = computed(() => mosqueOverrides.jumuah.length
   ? mosqueOverrides.jumuah.map(j => ({ ...j }))
@@ -1985,10 +2052,12 @@ async function fetchPrayerData() {
   if (isCalculatedMosque && calcLat && calcLng) {
     // Use lat/lng calculation for mosques without scraped prayer data.
     // This supports direct search/typing inside the TV app.
-    const { buildCalculatedPrayerData } = await import('./utils/prayerTime.js')
-    const computed = buildCalculatedPrayerData(calcLat, calcLng, new Date(), calcMethod)
-    prayerData.value = computed
-    tomorrowPrayerData.value = null
+    const { buildCalculatedPrayerData, calcOptionsFromParams } = await import('./utils/calculatedTimes.js')
+    const opts = calcOptionsFromParams(params)
+    const today = new Date()
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    prayerData.value = buildCalculatedPrayerData(calcLat, calcLng, today, opts)
+    tomorrowPrayerData.value = buildCalculatedPrayerData(calcLat, calcLng, tomorrow, opts)
     statusKey.value = ['calculated', calcMethod]
     // Optional: set a name if passed
     if (params.get('name')) {
@@ -2552,7 +2621,14 @@ onMounted(async () => {
   // Live Layout 11 (Prayer Frame) style. Each arg guarded so partial updates are fine.
   // countdownFor/countdownLead are appended, so a toolbar built before they
   // existed still works.
-  window.setL11Style = (lang, accent, cardStyle, cardOpacity, contrast, bgImage, nightAfterIsha, showWeather, weatherUnit, adhanScale, iqamahScale, countdownForArg, countdownLeadArg, evCard, evAfter) => {
+  window.setL11Style = (lang, accent, cardStyle, cardOpacity, contrast, bgImage, nightAfterIsha, showWeather, weatherUnit, adhanScale, iqamahScale, countdownForArg, countdownLeadArg, evCard, evAfter,
+                         _azSabah, _azSabahAt, _azMasaa, _azMasaaAt, cardColor, cardText, cardLabels, showLogo) => {
+    // Card colours were appended after the azkar controls (read from the URL), so an
+    // older settings file simply leaves them undefined.
+    if (cardColor != null) l11CardColor.value = String(cardColor)
+    if (cardText != null)  l11CardText.value  = String(cardText)
+    if (cardLabels)        l11CardLabels.value = String(cardLabels)
+    if (showLogo)          l11ShowLogo.value   = String(showLogo) !== 'off'
     if (lang === 'en' || lang === 'ar') l11Lang.value = lang
     if (accent)      l11Accent.value      = accent
     if (cardStyle)   l11CardStyle.value   = cardStyle
@@ -2570,15 +2646,48 @@ onMounted(async () => {
   }
 
   // Live Layout 13 (Salah Stars) style. Each arg guarded so partial updates are fine.
-  window.setL13Style = (lang, name, rakah, sound, ground, duaSeconds, cdFor, cdLead, evCard, evAfter) => {
+  window.setL13Style = (lang, name, rakah, sound, duaSeconds, cdFor, cdLead, evCard, evAfter) => {
     if (lang === 'en' || lang === 'ar') l13Lang.value = lang
     if (name != null)  l13Name.value  = String(name)
     if (rakah != null && rakah !== '') l13Rakah.value = String(rakah) !== 'false'
     if (sound != null && sound !== '') l13Sound.value = String(sound) !== 'false'
-    if (ground)      l13Ground.value     = ground
     if (duaSeconds)  l13DuaSeconds.value = String(duaSeconds)
     applyCountdownSettings(cdFor, cdLead)
     applyEventsSettings(evCard, evAfter)
+  }
+
+  window.setL14Style = (lang, name, rakah, sound, duaSeconds, cdFor, cdLead, evCard, evAfter) => {
+    if (lang === 'en' || lang === 'ar') l14Lang.value = lang
+    if (name != null)  l14Name.value  = String(name)
+    if (rakah != null && rakah !== '') l14Rakah.value = String(rakah) !== 'false'
+    if (sound != null && sound !== '') l14Sound.value = String(sound) !== 'false'
+    if (duaSeconds)  l14DuaSeconds.value = String(duaSeconds)
+    applyCountdownSettings(cdFor, cdLead)
+    applyEventsSettings(evCard, evAfter)
+  }
+
+  window.setL15Style = (lang, name, rakah, sound, ground, duaSeconds, cdFor, cdLead, evCard, evAfter) => {
+    if (lang === 'en' || lang === 'ar') l15Lang.value = lang
+    if (name != null)  l15Name.value  = String(name)
+    if (rakah != null && rakah !== '') l15Rakah.value = String(rakah) !== 'false'
+    if (sound != null && sound !== '') l15Sound.value = String(sound) !== 'false'
+    if (ground)      l15Ground.value     = ground
+    if (duaSeconds)  l15DuaSeconds.value = String(duaSeconds)
+    applyCountdownSettings(cdFor, cdLead)
+    applyEventsSettings(evCard, evAfter)
+  }
+
+  // Toolbar changes for the Iqamah Board, in the order of its controls in
+  // tv-settings.json (iqamah-board-options). The photo is left to the next load.
+  window.setL12Style = (textCase, titleScale, labelScale, timeScale, cdLead, silenceHold, _bgImage, bgDim, turn) => {
+    if (textCase === 'upper' || textCase === 'normal') l12TextCase.value = textCase
+    if (titleScale) l12TitleScale.value = String(titleScale)
+    if (labelScale) l12LabelScale.value = String(labelScale)
+    if (timeScale)  l12TimeScale.value  = String(timeScale)
+    if (cdLead != null && cdLead !== '') l12CountdownLead.value = String(cdLead)
+    if (silenceHold != null && silenceHold !== '') l12SilenceHold.value = String(silenceHold)
+    if (bgDim) l12BgDim.value = String(bgDim)
+    if (turn) l12Turn.value = turnValue(turn)
   }
 
   /** Native events button (the third control under the gear and palette).
@@ -2613,7 +2722,7 @@ onMounted(async () => {
   window.setLang = (value) => {
     if (value !== 'en' && value !== 'ar') return
     mainLang.value = value
-    for (const r of [l1Lang, l2Lang, l3Lang, l4Lang, l5Lang, l7Lang, texLang, l9Lang, l10Lang, l11Lang, l13Lang]) {
+    for (const r of [l1Lang, l2Lang, l3Lang, l4Lang, l5Lang, l7Lang, texLang, l9Lang, l10Lang, l11Lang, l13Lang, l14Lang, l15Lang]) {
       r.value = value
     }
   }

@@ -2,7 +2,7 @@
   <StepShell
     :title="step.label"
     :busy="saving"
-    :continue-label="isLast ? 'Finish' : 'Save & continue'"
+    :continue-label="isLast ? t('finish') : t('saveContinue')"
     @skip="onSkip"
     @continue="onContinue"
     @skip-all="leave('skip-all')"
@@ -17,10 +17,16 @@
           :field="layoutField"
           :token="token"
           v-model="state[layoutField.key]"
+          @toast="(text, cls) => emit('toast', text, cls)"
         />
       </div>
       <div v-if="themeField" class="theme-step-col preset-col">
-        <FieldControl :field="themeField" :token="token" v-model="state[themeField.key]" />
+        <FieldControl
+          :field="themeField"
+          :token="token"
+          v-model="state[themeField.key]"
+          @toast="(text, cls) => emit('toast', text, cls)"
+        />
       </div>
     </div>
     <FieldControl
@@ -30,7 +36,9 @@
       :token="token"
       v-model="state[f.key]"
       :previewing="previewingKey === f.key"
+      :nested="!!f.visibleWhen"
       @preview="togglePreview(f)"
+      @toast="(text, cls) => emit('toast', text, cls)"
     />
   </StepShell>
 </template>
@@ -39,6 +47,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import StepShell from './StepShell.vue'
 import FieldControl from './FieldControl.vue'
+import { t } from '../i18n.js'
 import { apiPost, token } from '../api.js'
 
 const props = defineProps({
@@ -66,9 +75,8 @@ reseed()
 watch(() => props.step, reseed)
 
 // A field with visibleWhen depends on another field in the SAME step holding one of a
-// set of values. None of today's wizard-tagged fields actually use this (the offset
-// sub-fields that do stay full-settings-only - see SetupConfigSchema.kt), but a field
-// could be retagged into the wizard later without this silently breaking.
+// set of values - the per-prayer offsets, which appear under their trigger the moment
+// it is set to the mode that uses them.
 const visibleFields = computed(() => props.step.fields.filter((f) => {
   if (!f.visibleWhen) return true
   return f.visibleWhen.values.includes(String(state[f.visibleWhen.key]))
@@ -88,7 +96,12 @@ const previewingKey = ref(null)
 function changedFields() {
   const out = {}
   for (const f of visibleFields.value) {
-    if (state[f.key] !== seed[f.key]) out[f.key] = state[f.key]
+    // A `wizardDefault` is a value the installer was shown but never typed: the
+    // display has nothing stored, and leaving it out because "nothing changed" would
+    // save a step that reads On as Off. Sending it is what makes the screen honest,
+    // and re-sending a value the display already holds costs nothing.
+    const suggested = f.wizardDefault !== undefined && state[f.key] === f.wizardDefault
+    if (suggested || state[f.key] !== seed[f.key]) out[f.key] = state[f.key]
   }
   return out
 }
@@ -108,7 +121,7 @@ async function onContinue() {
     const detail = e.body && e.body.fields
       ? Object.entries(e.body.fields).map(([k, v]) => `${k}: ${v}`).join(', ')
       : e.message
-    emit('toast', detail || 'Could not save', 'bad')
+    emit('toast', detail || t('saveFailed'), 'bad')
   } finally {
     saving.value = false
   }
@@ -132,7 +145,7 @@ async function togglePreview(f) {
     await apiPost('/api/adhan/preview', { key: state[f.key] })
   } catch (e) {
     previewingKey.value = null
-    emit('toast', e.message || 'Could not play', 'bad')
+    emit('toast', e.message || t('playFailed'), 'bad')
   }
 }
 async function stopPreview() {

@@ -39,10 +39,17 @@ export function withPrayerNames (table) {
 }
 
 /** The board's Jumu'ah entries in the scraper feed's shape ({ label, time, speaker }). */
-export function boardJumuahAsSessions (list) {
-  return (list || []).map(j => ({
-    label: j.venue ? `${j.label} · ${j.venue}` : j.label,
-    time: j.value,
-    speaker: '',
-  }))
+export function boardJumuahAsSessions (list, feed = []) {
+  // A board holds labels and times only. The khateeb still comes from the scraper
+  // feed, matched by time ("12:30" on the board is "12:30 PM" in the feed), so
+  // publishing a board does not wipe the speakers off the wall.
+  const hm = t => String(t || '').replace(/\s*[AP]M\s*$/i, '').trim().replace(/^0(?=\d:)/, '')
+  return (list || []).map(j => {
+    const match = (feed || []).find(f => f && hm(f.time) === hm(j.value))
+    return {
+      label: j.venue ? `${j.label} · ${j.venue}` : j.label,
+      time: j.value,
+      speaker: j.speaker || match?.speaker || '',
+    }
+  })
 }

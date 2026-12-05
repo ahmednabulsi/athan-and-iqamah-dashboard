@@ -20,6 +20,7 @@
 -->
 <template>
   <div
+    ref="rootEl"
     class="l11-root"
     :class="rootClass"
     :style="rootStyle"
@@ -45,7 +46,7 @@
 
       <!-- ══════════ SCHEDULE ══════════ -->
       <template v-if="screen === 'schedule'">
-        <header class="clock">
+        <header ref="clockEl" class="clock">
           <div class="time">{{ clockText }}</div>   <!-- not .num: RTL must place ص/م left of the digits -->
           <div class="date">
             <span :class="{ on: dateIndex === 0 }">{{ gregorianDate }}</span>
@@ -66,17 +67,17 @@
         </section>
         <!-- With no weather feed the top corner would sit empty, so the mosque logo
              (when there is one) takes the slot instead of leaving a hole. -->
-        <img v-else-if="mosqueLogoSrc" class="l11-logo" :src="mosqueLogoSrc" alt="" />
+        <img v-else-if="mosqueLogoSrc && showLogo" class="l11-logo" :src="mosqueLogoSrc" alt="" />
 
-        <div v-if="nextPrayerSummary && !fridayRows.length" class="l11-next-summary">{{ nextPrayerSummary }}</div>
+        <div v-if="nextPrayerSummary && !fridayRows.length" ref="summaryEl" class="l11-next-summary" :style="summaryStyle">{{ nextPrayerSummary }}</div>
 
-        <div v-if="fridayRows.length" class="l11-friday" :class="{ compact: fridayRows.length <= 2 }">
+        <div v-if="fridayRows.length" class="l11-friday" :class="{ compact: fridayRows.length <= 2 }" :style="fridayStyle">
           <section class="friday-daily">
             <article v-for="p in dailyRows" :key="p.key" class="card friday-daily-card" :class="{ on: p.isNext }">
               <div class="friday-daily-name">{{ p.name }}</div>
               <div class="friday-daily-times">
-                <span><small>{{ T.adhan }}</small><bdi>{{ p.adhan }}</bdi></span>
-                <span><small>{{ T.iqamah }}</small><bdi>{{ p.iqamah }}</bdi></span>
+                <span><small v-if="showAdhanLabel">{{ T.adhan }}</small><bdi>{{ p.adhan }}</bdi></span>
+                <span><small v-if="showIqamahLabel">{{ T.iqamah }}</small><bdi>{{ p.iqamah }}</bdi></span>
               </div>
             </article>
           </section>
@@ -95,7 +96,7 @@
             </div>
           </section>
         </div>
-        <section v-else class="tiles">
+        <section v-else ref="tilesEl" class="tiles" :style="tilesStyle">
           <article
             v-for="p in prayerRows"
             :key="p.rowKey || p.key"
@@ -104,12 +105,12 @@
           >
             <div>
               <div class="pname">{{ p.name }}</div>
-              <div class="sub adhan-label">{{ T.adhan }}</div>
+              <div class="sub adhan-label" :class="{ 'is-hidden': !showAdhanLabel }">{{ T.adhan }}</div>
               <div class="adhan num">{{ p.adhan }}</div>
             </div>
             <hr>
             <div>
-              <div class="sub">{{ T.iqamah }}</div>
+              <div class="sub" :class="{ 'is-hidden': !showIqamahLabel }">{{ T.iqamah }}</div>
               <div class="iqt num">{{ p.iqamah }}</div>
             </div>
           </article>
@@ -149,6 +150,15 @@
             </g>
           </svg>
           <div class="secs num" :class="`secs-${ring.seconds.length}`">{{ ring.seconds }}</div>
+        </div>
+        <!-- Before an iqamah, when the mosque turned the notice on. Sits where the
+             adhan screen's caption pill does. -->
+        <div v-if="showPhoneNotice" class="pill phone-pill">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="2" width="12" height="20" rx="2.6" />
+            <line x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
+          </svg>
+          <span>{{ phoneText }}</span>
         </div>
       </template>
 
@@ -208,8 +218,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { withPrayerNames } from '../utils/mosqueOverrides.js'
+import { phoneNoticeOn, phoneNoticeText } from '../utils/phoneNotice.js'
 import FocusScreen from './FocusScreen.vue'
 import { useFocusScreen } from '../utils/focusScreen.js'
 import { boardPhase, resetRotation, restartRotationDwell } from '../utils/viewRotation.js'
@@ -241,7 +252,13 @@ const props = defineProps({
   // Prayer-time size multipliers (1 = design size).
   adhanScale:   { type: String, default: '1' },
   iqamahScale:  { type: String, default: '1' },
-  cardStyle:    { type: String, default: 'dark' },         // dark | light | tonal | auto
+  cardStyle:    { type: String, default: 'dark' },
+  // Theme colours for the cards. Blank or "#00000000" (None) = follow cardStyle.
+  cardColor:     { type: String, default: '' },
+  cardTextColor: { type: String, default: '' },
+  // Which of the small "Adhan" / "Iqamah" captions the cards show: both | no_adhan | no_iqamah | none
+  cardLabels:    { type: String, default: 'both' },
+  showLogo:      { type: Boolean, default: true },         // dark | light | tonal | auto
   cardOpacity:  { type: [Number, String], default: 100 },  // 0..100
   contrast:     { type: String, default: '' },             // '' | hc-white | hc-red | hc-green | hc-yellow | hc-black
   bgImage:      { type: String, default: '' },
@@ -582,6 +599,9 @@ watch(nightFocusActive, () => { manualView.value = null })
 const eventKind = computed(() =>
   screen.value === 'adhan' ? 'azaan' : (nextEvent.value?.kind || 'azaan')
 )
+const showPhoneNotice = computed(() =>
+  screen.value === 'final' && nextEvent.value?.kind === 'iqamah' && phoneNoticeOn(false))
+const phoneText = computed(() => phoneNoticeText(lang.value))
 /** Prayer named on the adhan / countdown screens. */
 const eventPrayerName = computed(() => {
   const key = screen.value === 'adhan'
@@ -636,7 +656,23 @@ watch(screen, s => {
 // ── Card style, contrast theme, background ──────────────────────────────────
 const toMinutes = d => (d ? d.getHours() * 60 + d.getMinutes() : null)
 
+const showAdhanLabel = computed(() => !['no_adhan', 'none'].includes(props.cardLabels))
+const showIqamahLabel = computed(() => !['no_iqamah', 'none'].includes(props.cardLabels))
+
+/** A usable opaque hex, or null for None / blank / malformed. */
+const solidHex = v => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v || '') ||
+  (/^#[0-9a-f]{8}$/i.test(v || '') && !/00$/i.test(v))) ? v.slice(0, 7) : null
+const customCard = computed(() => solidHex(props.cardColor))
+const customCardText = computed(() => solidHex(props.cardTextColor))
+const isLightHex = hex => {
+  const { r, g, b } = hexToRgb(hex)
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150
+}
+
 const resolvedCardStyle = computed(() => {
+  // A chosen card colour decides light or dark itself, so the highlight tile and
+  // text tones below follow it.
+  if (customCard.value) return isLightHex(customCard.value) ? 'light' : 'dark'
   const c = props.cardStyle || 'dark'
   if (c !== 'auto') return c
   // 'auto': light cards between sunrise and Maghrib adhan, dark after.
@@ -680,6 +716,24 @@ const rootClass = computed(() => [
   props.darkMode ? 'is-dim' : '',
 ])
 
+/** Card colour and text from a theme, each falling back to the card style. */
+const cardVars = computed(() => {
+  const card = customCard.value
+  const text = customCardText.value || (card ? (isLightHex(card) ? '#191c19' : '#dfe4dd') : null)
+  const out = {}
+  if (card) {
+    const { r, g, b } = hexToRgb(card)
+    out['--card-rgb'] = `${Math.round(r)} ${Math.round(g)} ${Math.round(b)}`
+  }
+  if (text) {
+    const base = card || (resolvedCardStyle.value === 'light' ? '#e4e9e1' : '#262b27')
+    out['--on-card'] = text
+    out['--on-card-var'] = mixHex(base, text, 0.78)
+    out['--line'] = mixHex(base, text, 0.25)
+  }
+  return out
+})
+
 const rootStyle = computed(() => ({
   '--primary': props.accentColor,
   // Omitted under a high-contrast theme: those define their own pairs in CSS, and an
@@ -687,6 +741,7 @@ const rootStyle = computed(() => ({
   ...(isHc.value ? {} : {
     '--hi-rgb': containerRgb.value,
     '--on-hi': onPrimaryContainer.value,
+    ...cardVars.value,
   }),
   '--card-a': String(Math.max(0, Math.min(100, Number(props.cardOpacity) || 0)) / 100),
   '--adhan-scale': String(Number(props.adhanScale) || 1),
@@ -778,8 +833,92 @@ function restartFocusTimer(resetView = true) {
 watch(() => props.focusIntervalSec, () => restartFocusTimer())
 watch(() => [props.lat, props.lng, props.weatherUnit], fetchWeather)
 
+// ── Keep the cards clear of the clock ───────────────────────────────────────
+// The stage is laid out in fixed px, but its text follows the device's font size
+// (a frame's own "Font size" setting zooms WebView text, e.g. 130%), so a grown
+// clock and date ran into the cards. Measure where the header really ends and push
+// the cards down to it, taking the room from the cards rather than the footer.
+const rootEl = ref(null)
+const clockEl = ref(null)
+const summaryEl = ref(null)
+const tilesEl = ref(null)
+const headerBottom = ref(0)   // where the clock + date end, plus a gap
+const summaryBottom = ref(0)  // where the "Next" pill ends, plus a gap (0 = no pill)
+const tileFit = ref(1)
+const FRIDAY_TOP = 260, SUMMARY_TOP = 249, TILES_TOP = 296, CONTENT_BOTTOM = 696
+const fridayStyle = computed(() => {
+  const t = Math.max(FRIDAY_TOP, headerBottom.value)
+  return t > FRIDAY_TOP ? { top: t + 'px', height: (CONTENT_BOTTOM - t) + 'px' } : null
+})
+const summaryStyle = computed(() => {
+  const t = Math.max(SUMMARY_TOP, headerBottom.value)
+  return t > SUMMARY_TOP ? { top: t + 'px' } : null
+})
+const tilesStyle = computed(() => {
+  const t = Math.max(TILES_TOP, headerBottom.value, summaryBottom.value)
+  return {
+    ...(t > TILES_TOP ? { top: t + 'px', '--tile-h': (CONTENT_BOTTOM - t) + 'px' } : {}),
+    '--tfit': String(tileFit.value),
+  }
+})
+// Text that does not fit is shrunk rather than left to spill: a Friday card time
+// too wide for its column (one by one, through --fit), and the five daily tiles
+// (all together, through --tfit, so they stay alike) when a large font size or
+// the time size settings make a name or time too wide or a tile's contents too tall.
+const fitLayout = () => {
+  const el = clockEl.value
+  const hb = el ? Math.ceil(el.offsetTop + el.offsetHeight + 14) : 0
+  const pill = summaryEl.value
+  const sb = pill ? Math.ceil(Math.max(SUMMARY_TOP, hb) + pill.offsetHeight + 8) : 0
+  if (hb !== headerBottom.value || sb !== summaryBottom.value) {
+    // The cards are about to move and resize: fit them once they have.
+    headerBottom.value = hb
+    summaryBottom.value = sb
+    nextTick(fitLayout)
+    return
+  }
+  const root = rootEl.value
+  if (!root) return
+  root.querySelectorAll('.friday-daily-times bdi').forEach((b) => {
+    b.style.setProperty('--fit', '1')
+    // Less a little, so a shrunk adhan time never touches the iqamah beside it.
+    const room = b.parentElement ? b.parentElement.clientWidth - 8 : 0
+    const need = b.scrollWidth
+    if (room > 0 && need > room) b.style.setProperty('--fit', String(Math.max(0.5, room / need)))
+  })
+  const tiles = tilesEl.value
+  if (!tiles) return
+  let fit = 1
+  tiles.style.setProperty('--tfit', '1')
+  for (let pass = 0; pass < 4; pass++) {
+    let worst = 1
+    tiles.querySelectorAll('.tile').forEach((t) => {
+      // Against the tile's own edge, not its padding: a time that dips into the
+      // bottom padding still sits inside the card and needs no shrinking.
+      const box = t.getBoundingClientRect()
+      const last = t.lastElementChild
+      if (last && box.height > 0) {
+        const used = last.getBoundingClientRect().bottom - box.top
+        worst = Math.max(worst, used / box.height)
+      }
+      t.querySelectorAll('.pname, .num').forEach((n) => {
+        if (n.clientWidth > 0) worst = Math.max(worst, n.scrollWidth / n.clientWidth)
+      })
+    })
+    if (worst <= 1.005) break
+    fit = Math.max(0.5, fit / worst * 0.98)
+    tiles.style.setProperty('--tfit', String(fit))
+  }
+  tileFit.value = fit
+}
+watch(() => [screen.value, fridayRows.value.length, dailyRows.value.map(p => p.adhan + p.iqamah).join(),
+  props.adhanScale, props.iqamahScale], () => nextTick(fitLayout))
+
 onMounted(() => {
   fitStage()
+  nextTick(fitLayout)
+  window.addEventListener('resize', fitLayout)
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitLayout)
   window.addEventListener('resize', fitStage)
   clockTimer = setInterval(() => { now.value = debugNow() }, 1000)
   dateTimer  = setInterval(() => { dateIndex.value = dateIndex.value === 0 ? 1 : 0 }, 6000)
@@ -790,6 +929,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', fitStage)
+  window.removeEventListener('resize', fitLayout)
   clearInterval(clockTimer)
   clearInterval(dateTimer)
   clearInterval(weatherTimer)
@@ -955,12 +1095,18 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 
 /* ── Schedule screen: five tiles, 400 tall, 16 apart ── */
 .tiles { position: absolute; left: 48px; right: 48px; top: 296px; display: flex; }
-.tile { flex: 1; height: 400px; padding: 24px 16px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
-.tile .pname { font-size: 44px; line-height: 56px; }
-.tile .adhan { font-size: min(calc(64px * var(--adhan-scale)), 72px); line-height: 80px; }
-.tile .sub { font-size: 32px; line-height: 48px; font-weight: 500; opacity: .85; }
-.tile .adhan-label { line-height: 36px; }
-.tile .iqt { font-size: min(calc(48px * var(--iqamah-scale)), 72px); line-height: 64px; }
+.tile { flex: 1; height: var(--tile-h, 400px); padding: 24px 6px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
+.tile .pname { font-size: calc(44px * var(--tfit, 1)); line-height: calc(56px * var(--tfit, 1)); white-space: nowrap; }
+/* Caps from the card width: "12:35" in Cairo is 2.46x its font size, and the card has
+   ~217px inside (10px gaps, 6px padding), so 88px is the widest that fits. The size
+   lists stop at 135% (adhan) and 180% (iqamah) to stay under it. */
+.tile .adhan { font-size: calc(min(calc(64px * var(--adhan-scale)), 87px) * var(--tfit, 1)); line-height: max(calc(80px * var(--tfit, 1)), 1.12em); white-space: nowrap; }
+.tile .sub { font-size: calc(32px * var(--tfit, 1)); line-height: calc(48px * var(--tfit, 1)); font-weight: 500; opacity: .85; }
+.tile .adhan-label { line-height: calc(36px * var(--tfit, 1)); }
+/* A hidden caption keeps its height: removing it let the time ride up against the
+   prayer name and left a gap above the divider. */
+.tile .sub.is-hidden { visibility: hidden; }
+.tile .iqt { font-size: calc(min(calc(48px * var(--iqamah-scale)), 87px) * var(--tfit, 1)); line-height: max(calc(64px * var(--tfit, 1)), 1.12em); white-space: nowrap; }
 .tile hr { margin-left: 16px; margin-right: 16px; }
 
 .l11-friday {
@@ -988,12 +1134,19 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 .l11-friday.compact { grid-template-rows: 224px minmax(0, 1fr); }
 .l11-friday.compact .friday-daily-card {
   justify-content: center;
-  row-gap: 24px;
-  padding: 18px 20px;
+  row-gap: 18px;
+  padding: 16px 16px;
 }
+/* The roomy Friday cards (one or two Jumu'ah): names and times sized up to fill
+   them; a time too wide for its column is shrunk by fitLayout through --fit. */
+.l11-friday.compact .friday-daily-name { font-size: 42px; }
+.l11-friday.compact .friday-daily-times small { font-size: 24px; }
+.l11-friday.compact .friday-daily-times bdi { font-size: calc(clamp(34px, calc(52px * var(--adhan-scale)), 64px) * var(--fit, 1)); }
+.l11-friday.compact .friday-daily-times span:last-child bdi { font-size: calc(clamp(34px, calc(52px * var(--iqamah-scale)), 64px) * var(--fit, 1)); }
 .friday-daily-name { font-size: 30px; font-weight: 700; line-height: 1.08; }
 .friday-daily-times { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
-.friday-daily-times span { display: flex; flex-direction: column; }
+.friday-daily-times span { display: flex; flex-direction: column; min-width: 0; }
+.friday-daily-times bdi { display: block; white-space: nowrap; }
 .friday-daily-times small { font-size: 20px; line-height: 1.1; opacity: .8; }
 .friday-daily-times bdi { font-size: clamp(25px, calc(36px * var(--adhan-scale)), 41px); font-weight: 650; line-height: 1.1; }
 .friday-daily-times span:last-child bdi { font-size: clamp(25px, calc(36px * var(--iqamah-scale)), 41px); }
@@ -1056,6 +1209,13 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
   background: rgb(var(--hi-rgb) / var(--card-a)); color: var(--on-hi); border: var(--border);
 }
 .pill svg { width: 48px; height: 48px; fill: currentColor; flex: none; }
+/* The mosque's own wording can be long: wrap to a second line rather than clip,
+   and read in the layout's direction (the adhan caption pill forces rtl). */
+.phone-pill { max-width: 740px; height: auto; min-height: 96px; white-space: normal;
+  padding-top: 12px; padding-bottom: 12px; font-size: 40px; line-height: 50px; }
+.phone-pill span { direction: ltr; text-align: left; }
+[dir='rtl'] .phone-pill span { direction: rtl; text-align: right; }
+.phone-pill svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .pill span { direction: rtl; }
 
 /* Mute button: mirrors the caption pill across the frame. */
@@ -1106,6 +1266,9 @@ hr { border: 0; border-top: 2px solid var(--line); margin: 0; }
 [dir='rtl'] .place > * + *,
 [dir='rtl'] .sun > * + *,
 [dir='rtl'] .pill > * + * { margin-left: 0; margin-right: 16px; }
+/* The cards sit closer than the other rows, for room to grow the times. */
+.tiles > * + * { margin-left: 10px; }
+[dir='rtl'] .tiles > * + * { margin-left: 0; margin-right: 10px; }
 
 /* RTL mirrors. These were `inset-inline-*` logical properties, but the frames this
    layout targets run Chromium 83, which supports neither logical properties nor the

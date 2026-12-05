@@ -71,14 +71,25 @@ const WIZARD = {
       id: 'alerts', label: 'Prayer alerts',
       fields: [
         { key: 'prayer_alerts_enabled', label: 'Play the adhan on this display', kind: 'BOOLEAN', step: 'alerts' },
-        ...['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((label) => ({
-          key: `trigger_${label.toLowerCase()}`, label: `${label} plays at`, kind: 'ENUM', step: 'alerts',
-          options: [
-            { value: 'off', label: 'Adhan off' },
-            { value: 'azaan', label: 'Adhan time' },
-            { value: 'iqamah', label: 'Iqamah time' }
+        ...['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].flatMap((label) => {
+          const k = label.toLowerCase()
+          return [
+            { key: `trigger_${k}`, label: `${label} plays at`, kind: 'ENUM', step: 'alerts',
+              options: [
+                { value: 'off', label: 'Adhan off' },
+                { value: 'azaan', label: 'Adhan time' },
+                { value: 'iqamah', label: 'Iqamah time' }
+              ] },
+            // The offsets are wizard fields too now, shown under the trigger that
+            // asks for them - see SetupConfigSchema.kt.
+            { key: `azaan_offset_${k}`, label: `${label} adhan delay`, kind: 'ENUM', step: 'alerts',
+              visibleWhen: { key: `trigger_${k}`, values: ['azaan'] },
+              options: [{ value: '0', label: 'At adhan time' }, { value: '5', label: '5 min after' }] },
+            { key: `offset_${k}`, label: `${label} iqamah offset`, kind: 'ENUM', step: 'alerts',
+              visibleWhen: { key: `trigger_${k}`, values: ['iqamah'] },
+              options: [{ value: '5', label: '5 min before' }, { value: '10', label: '10 min before' }] }
           ]
-        }))
+        })
       ]
     },
     {
@@ -91,16 +102,18 @@ const WIZARD = {
     {
       id: 'azkar', label: 'Azkar',
       fields: [
-        { key: 'l9_azkar_sabah', label: 'Azkar Al-Sabah', kind: 'ENUM', step: 'azkar', options: [
+        { key: 'l9_azkar_sabah', label: 'Azkar Al-Sabah', kind: 'ENUM', step: 'azkar', wizardDefault: 'on', options: [
           { value: 'off', label: 'Off' }, { value: 'on', label: 'On' }
         ] },
-        { key: 'l9_azkar_sabah_at', label: 'Azkar Al-Sabah Time', kind: 'ENUM', step: 'azkar', options: [
+        { key: 'l9_azkar_sabah_at', label: 'Azkar Al-Sabah Time', kind: 'ENUM', step: 'azkar',
+          visibleWhen: { key: 'l9_azkar_sabah', values: ['on'] }, options: [
           { value: '15', label: '15 min before sunrise' }, { value: '0', label: 'At sunrise' }
         ] },
-        { key: 'l9_azkar_masaa', label: 'Azkar Al-Masaa', kind: 'ENUM', step: 'azkar', options: [
+        { key: 'l9_azkar_masaa', label: 'Azkar Al-Masaa', kind: 'ENUM', step: 'azkar', wizardDefault: 'on', options: [
           { value: 'off', label: 'Off' }, { value: 'on', label: 'On' }
         ] },
-        { key: 'l9_azkar_masaa_at', label: 'Azkar Al-Masaa Time', kind: 'ENUM', step: 'azkar', options: [
+        { key: 'l9_azkar_masaa_at', label: 'Azkar Al-Masaa Time', kind: 'ENUM', step: 'azkar',
+          visibleWhen: { key: 'l9_azkar_masaa', values: ['on'] }, options: [
           { value: 'asr30', label: '30 min after Asr' }, { value: 'maghrib30', label: '30 min before Maghrib' }
         ] }
       ]
@@ -110,13 +123,107 @@ const WIZARD = {
     adhan_key: 'adhan-egypt', fajr_adhan_key: 'fajir', prayer_alerts_enabled: true,
     trigger_fajr: 'azaan', trigger_dhuhr: 'azaan', trigger_asr: 'azaan',
     trigger_maghrib: 'azaan', trigger_isha: 'azaan',
+    // A real frame answers for every field it declares (currentValues), offsets
+    // included, whether or not the row they belong to is showing.
+    ...Object.fromEntries(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].flatMap((p) => [
+      [`azaan_offset_${p}`, '0'], [`offset_${p}`, '5']
+    ])),
     background: 'layout-9', __theme_preset: '',
-    l9_azkar_sabah: 'off', l9_azkar_sabah_at: '15', l9_azkar_masaa: 'off', l9_azkar_masaa_at: 'asr30'
+    l9_azkar_sabah: 'on', l9_azkar_sabah_at: '15', l9_azkar_masaa: 'on', l9_azkar_masaa_at: 'asr30'
   }
 }
 
-let selectedMosque = 'Not set'
+/**
+ * /api/config/schema - what the full settings page (SettingsView.vue) loads, as
+ * opposed to the wizard's subset above. Section titles are ControlGroups.SECTION_ORDER
+ * verbatim: they are the id the page keys its section icons by, so a mock that
+ * paraphrases them reviews a page nobody will ever see.
+ *
+ * Built from WIZARD's own fields where they overlap - one definition of an adhan
+ * dropdown, not two that drift - plus the handful of rows that only ever appear here.
+ */
+const stepFields = (id) => WIZARD.steps.find((s) => s.id === id).fields
+
+// The four per-layout colour knobs tv-settings.json publishes alongside a preset -
+// what ColorSet.vue folds away. Labels and help come from that file on a real frame,
+// so the mock carries the same wording to review.
+// A field that exists only while another holds a particular value - the shape the
+// real schema sends for every per-prayer offset, and what FieldControl draws nested
+// under its parent instead of as the next row down.
+const DEPENDENTS = [
+  { key: 'azaan_offset_fajr', label: 'Fajr adhan delay', kind: 'ENUM',
+    visibleWhen: { key: 'trigger_fajr', values: ['azaan'] },
+    options: [{ value: '0', label: 'At adhan time' }, { value: '5', label: '5 min after' }] },
+  { key: 'offset_fajr', label: 'Fajr iqamah offset', kind: 'ENUM',
+    visibleWhen: { key: 'trigger_fajr', values: ['iqamah'] },
+    options: [{ value: '0', label: 'At iqamah time' }, { value: '-5', label: '5 min before' }] }
+]
+
+const COLORS = [
+  { key: 'l3_text', label: 'Text', kind: 'COLOR', help: 'Prayer names and times.' },
+  { key: 'l3_accent', label: 'Highlight', kind: 'COLOR', help: 'The next prayer, and headings.' },
+  { key: 'l3_bg', label: 'Background', kind: 'COLOR', help: 'Behind the whole screen.' },
+  { key: 'l3_surface', label: 'Cards', kind: 'COLOR', help: 'The box behind each prayer.' }
+]
+
+const SCHEMA = {
+  sections: [
+    {
+      id: 'Look & layout', title: 'Look & layout',
+      fields: [...stepFields('theme'), ...COLORS],
+      groups: [
+        { title: 'Layout', keys: ['background'] },
+        { title: 'Theme & colours', keys: ['__theme_preset', ...COLORS.map((c) => c.key)] }
+      ]
+    },
+    {
+      id: 'Prayers & sound', title: 'Prayers & sound',
+      fields: [...stepFields('adhan'), ...stepFields('alerts'), ...DEPENDENTS, ...stepFields('azkar')],
+      groups: [
+        { title: 'Adhan', keys: ['adhan_key', 'fajr_adhan_key'] },
+        { title: 'Prayer alerts', keys: ['prayer_alerts_enabled', 'trigger_fajr', 'azaan_offset_fajr', 'offset_fajr', 'trigger_dhuhr', 'trigger_asr', 'trigger_maghrib', 'trigger_isha'] },
+        { title: 'Azkar', keys: ['l9_azkar_sabah', 'l9_azkar_sabah_at', 'l9_azkar_masaa', 'l9_azkar_masaa_at'] }
+      ]
+    },
+    {
+      id: 'Screen', title: 'Screen',
+      fields: [
+        { key: 'screen_always_on', label: 'Keep the screen on', kind: 'BOOLEAN' },
+        { key: 'night_dim', label: 'Dim overnight', kind: 'ENUM', options: [
+          { value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'dark', label: 'Dark' }
+        ] }
+      ],
+      groups: [{ title: 'Display', keys: ['screen_always_on', 'night_dim'] }]
+    },
+    {
+      id: 'Device', title: 'Device',
+      fields: [
+        { key: 'auto_update', label: 'Install updates automatically', kind: 'BOOLEAN' }
+      ],
+      groups: [{ title: 'Software', keys: ['auto_update'] }]
+    }
+  ],
+  values: {
+    ...WIZARD.values,
+    screen_always_on: true, night_dim: 'low', auto_update: true,
+    azaan_offset_fajr: '0', offset_fajr: '0',
+    l3_text: '#543D24', l3_accent: '#C2A67F', l3_bg: '#FFFDF9', l3_surface: '#FBF5E8'
+  }
+}
+
+// Empty, not "Not set": a real frame answers selectedMosqueName.orEmpty(), and
+// "" is what the page tests for when deciding whether this step is already done.
+let selectedMosque = ''
+let calculated = null
 let wizardComplete = false
+
+// SetupCalculated.searchPlaces' shape, without going out to the geocoder.
+const PLACES = [
+  { name: 'San Jose', place: 'California, United States', label: 'San Jose, California, United States', lat: 37.33939, lng: -121.89496, countryCode: 'US', timezone: 'America/Los_Angeles' },
+  { name: 'San José', place: 'San José, Costa Rica', label: 'San José, San José, Costa Rica', lat: 9.93333, lng: -84.08333, countryCode: 'CR', timezone: 'America/Costa_Rica' },
+  { name: 'Nablus', place: 'Palestinian Territory', label: 'Nablus, Palestinian Territory', lat: 32.22111, lng: 35.25444, countryCode: 'PS', timezone: 'Asia/Hebron' },
+  { name: 'Cologne', place: 'North Rhine-Westphalia, Germany', label: 'Cologne, North Rhine-Westphalia, Germany', lat: 50.93333, lng: 6.95, countryCode: 'DE', timezone: 'Europe/Berlin' }
+]
 
 function json(res, status, body) {
   res.statusCode = status
@@ -151,19 +258,67 @@ export function mockApi() {
           return createReadStream(file).pipe(res)
         }
 
-        if (path === '/api/status') return json(res, 200, { configured: selectedMosque !== 'Not set', wizardComplete, tokenPersistent: true })
+        if (path === '/api/status') return json(res, 200, { configured: !!selectedMosque, wizardComplete, tokenPersistent: true })
         if (path === '/api/device') return json(res, 200, { name: 'Athan & Iqamah', model: 'Mock Frame', appVersion: '1.5.8', requiresToken: true })
         if (path === '/api/config/wizard') return json(res, 200, WIZARD)
+        if (path === '/api/config/schema') return json(res, 200, SCHEMA)
         if (path === '/api/mosques') {
           const q = (url.searchParams.get('q') || '').trim().toLowerCase()
           const results = q.length < 2 ? [] : MOSQUES.filter((m) =>
             m.name.toLowerCase().includes(q) || m.place.toLowerCase().includes(q))
-          return json(res, 200, { results, selected: selectedMosque })
+          return json(res, 200, { results, selected: selectedMosque, calculated })
         }
         if (path === '/api/mosque' && req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')
           selectedMosque = body.name || selectedMosque
+          calculated = null
           return json(res, 200, { ok: true, selected: selectedMosque })
+        }
+        if (path === '/api/places') {
+          const q = (url.searchParams.get('q') || '').trim().toLowerCase()
+          const results = q.length < 2 ? [] : PLACES.filter((p) => p.label.toLowerCase().includes(q))
+          return json(res, 200, { results })
+        }
+        if (path === '/api/calculated' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)) || '{}')
+          if (!body.label || typeof body.lat !== 'number') return json(res, 400, { error: 'label, lat and lng required' })
+          selectedMosque = body.label
+          calculated = { label: body.label, method: body.method, hanafi: !!body.hanafi }
+          return json(res, 200, { ok: true, selected: selectedMosque })
+        }
+        // The scan is real (getathan.com reads the page); confirm is faked so trying
+        // the page here never creates a mosque.
+        if (path === '/api/website-scan' && req.method === 'POST') {
+          const body = (await readBody(req)) || '{}'
+          if (url.searchParams.get('action') === 'confirm') {
+            const b = JSON.parse(body)
+            return json(res, 200, { id: 'mockweb', name: b.name, prayerUrl: 'https://getathan.com/api/prayers.php?id=mockweb' })
+          }
+          const scan = (payload) => fetch('https://getathan.com/api/website_scan.php?action=scan', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+          })
+          try {
+            const input = JSON.parse(body)
+            let r = await scan(input)
+            let d = await r.json()
+            // As SetupCalculated.forwardWebsiteScan: a host that refuses the server is fetched here.
+            if (d.error === 'unreachable') {
+              const target = /^https?:\/\//i.test(input.url) ? input.url : 'https://' + input.url
+              const page = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' } }).catch(() => null)
+              if (page && page.ok) {
+                r = await scan({ ...input, html: await page.text(), pageUrl: page.url })
+                d = await r.json()
+              }
+            }
+            return json(res, r.status, d)
+          } catch (e) {
+            return json(res, 503, { error: 'offline' })
+          }
+        }
+        if (path === '/api/mosque-request' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)) || '{}')
+          console.log('[mock] mosque request', body)
+          return json(res, 200, { ok: true })
         }
         if (path === '/api/config' && req.method === 'POST') {
           await readBody(req)

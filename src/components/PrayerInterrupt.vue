@@ -50,6 +50,13 @@
       <div class="pi-secs" :class="`pi-len-${ring.text.length}`">{{ ring.text }}</div>
     </div>
     <div v-if="screen === 'countdown'" class="pi-target">{{ targetLine.label }} <span class="pi-target-time">{{ targetLine.time }}</span></div>
+    <div v-if="showPhoneNotice" class="pi-phone">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="6" y="2" width="12" height="20" rx="2.6" />
+        <line x1="3.6" y1="20.4" x2="20.4" y2="3.6" />
+      </svg>
+      <span>{{ phoneText }}</span>
+    </div>
 
     <!-- ── Athan ── -->
     <template v-else>
@@ -76,6 +83,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { phoneNoticeOn, phoneNoticeText } from '../utils/phoneNotice.js'
 import { debugNow, clockOffsetMs, useDebugClock } from '../utils/debugClock.js'
 import { getPrayerDateTime, formatClock } from '../utils/prayerTime.js'
 import { useLayoutLang } from '../utils/layoutI18n.js'
@@ -222,6 +230,11 @@ defineExpose({ countdownInProgress, countdownDismissed, restoreCountdown })
 const eventKind = computed(() =>
   screen.value === 'athan' ? 'azaan' : (nextEvent.value?.kind || 'azaan')
 )
+/** Before an iqamah only: by the adhan nobody is in rows yet. Off unless the
+ *  mosque turned it on (the Iqamah Board is the layout that shows it by default). */
+const showPhoneNotice = computed(() =>
+  screen.value === 'countdown' && nextEvent.value?.kind === 'iqamah' && phoneNoticeOn(false))
+const phoneText = computed(() => phoneNoticeText(props.lang))
 const eventPrayerName = computed(() => {
   const key = screen.value === 'athan'
     ? (lastAthan.value?.key || nextEvent.value?.key)
@@ -382,6 +395,25 @@ useDebugClock(() => { now.value = debugNow() })
   color: v-bind(accentColor);
   font-variant-numeric: tabular-nums;
 }
+/* Silence-your-phone notice: under the target line, in the warning red the
+   Iqamah Board uses, so it reads as an instruction rather than decoration. */
+.pi-phone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: clamp(12px, 3vh, 40px);
+  font-size: clamp(1.1rem, 3.4vh, 2.4rem);
+  font-weight: 700;
+  color: #ff6b57;
+  max-width: 90vw;
+  text-align: center;
+}
+.pi-phone svg {
+  width: 1.3em; height: 1.3em; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  margin-right: 0.5em;
+}
+[dir='rtl'] .pi-phone svg { margin-right: 0; margin-left: 0.5em; }
 /* Keep the clock one bidi run: in Arabic the AM/PM was being split off its time. */
 .pi-target-time { direction: ltr; unicode-bidi: isolate; }
 
