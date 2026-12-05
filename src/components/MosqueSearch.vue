@@ -91,9 +91,16 @@ onMounted(async () => {
   }
 })
 
+// Spaces, hyphens, apostrophes and dots don't count: "alwadood" finds "Al-Wadood".
+// Same rule as the server's mosques.php?q= and the apps' SearchText.kt.
+const compact = s => (s || '').toLowerCase().replace(/[\s\-'\u2019\u2018`.]+/g, '')
+const nameMatches = (name, q, cq) =>
+  !!name && (name.toLowerCase().includes(q) || (cq !== '' && compact(name).includes(cq)))
+
 const results = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (q.length < 2) return []
+  const cq = compact(q)
 
   return allMosques.value
     .filter(m => {
@@ -101,7 +108,7 @@ const results = computed(() => {
       return (
         m.city?.toLowerCase().includes(q) ||
         m.zip?.toLowerCase().startsWith(q) ||
-        m.name?.toLowerCase().includes(q)
+        nameMatches(m.name, q, cq)
       )
     })
     .sort((a, b) => {

@@ -148,7 +148,23 @@
         <span class="panel-t">{{ t('webTitle') }}</span>
       </div>
 
-      <div v-if="!web.scan" class="form">
+      <!-- The site already belongs to a directory mosque: offer it before making a copy. -->
+      <div v-if="web.existing.length && !web.scan" class="form">
+        <div class="mn">{{ t('webExistingTitle') }}</div>
+        <div class="mp">{{ t('webExistingSub') }}</div>
+        <div class="picks">
+          <div v-for="m in web.existing" :key="m.id" class="pick" @click="useExisting(m)">
+            <div class="mn">{{ m.name }}</div>
+            <div v-if="m.city || m.state" class="mp">{{ [m.city, m.state].filter(Boolean).join(', ') }}</div>
+          </div>
+        </div>
+        <div v-if="web.busy" class="mp">{{ t('webReading') }}</div>
+        <button type="button" class="secondary" :disabled="web.busy" @click="readAnyway">
+          {{ t('webReadAnyway') }}
+        </button>
+      </div>
+
+      <div v-else-if="!web.scan" class="form">
         <div class="mp">{{ t('webIntro') }}</div>
         <label class="field">
           <span class="lbl">{{ t('reqName') }}</span>
@@ -184,7 +200,7 @@
         <div v-if="web.error" class="warn">{{ web.error }}</div>
         <button v-if="web.unreadable" type="button" class="secondary" @click="openCalc">{{ t('useCalculatedMeanwhile') }}</button>
         <div v-if="web.busy" class="mp">{{ t('webReading') }}</div>
-        <button type="button" class="primary" :disabled="web.busy || !canScan" @click="scanWebsite">
+        <button type="button" class="primary" :disabled="web.busy || !canScan" @click="scanWebsite()">
           {{ web.busy ? t('searching') : t('webRead') }}
         </button>
       </div>
@@ -477,7 +493,8 @@ async function saveCalculated() {
 // sends back today's times; on "Use these times" it makes a private mosque from
 // them and keeps it updated nightly, and the display selects it like any other.
 
-const web = ref({ name: '', url: '', scan: null, pick: 0, busy: false, error: '', unreadable: false })
+const emptyWeb = () => ({ name: '', url: '', scan: null, pick: 0, busy: false, error: '', unreadable: false, existing: [], pendingScan: null })
+const web = ref(emptyWeb())
 const canScan = computed(() => web.value.url.trim().length > 3 && !!place.value)
 const webHost = computed(() => {
   try { return new URL(web.value.scan.url).host.replace(/^www\./, '') } catch (e) { return '' }
@@ -493,6 +510,7 @@ function openWebsite() {
 
 function webBack() {
   if (web.value.scan) { web.value.scan = null; return }
+  if (web.value.existing.length) { web.value.existing = []; web.value.pendingScan = null; return }
   mode.value = 'search'
 }
 
@@ -507,7 +525,10 @@ function webErrorText(code) {
   }
 }
 
-async function scanWebsite() {
+// matchExisting: getathan.com first checks whether a directory mosque already uses this
+// website, and answers {existing: [...]} instead of making a copy (see
+// server/getathan.com/api/_lib/webscan/existing.php). "Read anyway" skips the check.
+async function scanWebsite(ignoreExisting = false) {
   const p = place.value
   if (!p) return
   web.value.busy = true
@@ -520,7 +541,15 @@ async function scanWebsite() {
       lng: p.lng,
       timeZone: p.timezone || '',
       name: web.value.name.trim(),
+      matchExisting: !ignoreExisting,
     })
+    if (!ignoreExisting && Array.isArray(d.existing) && d.existing.length) {
+      web.value.existing = d.existing
+      // After a redirect the server read the page too; keep it for "read anyway".
+      web.value.pendingScan = Array.isArray(d.readings) && d.readings.length ? d : null
+      return
+    }
+    web.value.existing = []
     if (d.error || !Array.isArray(d.readings) || d.readings.length === 0) throw new Error(d.error || 'noTimesFound')
     web.value.scan = d
     web.value.pick = d.readings[0].index
@@ -542,7 +571,7 @@ async function confirmWebsite() {
     })
     if (d.error || !d.prayerUrl) throw new Error(d.error || 'failed')
     await select({ id: d.id, name: d.name, prayerUrl: d.prayerUrl })
-    web.value = { name: '', url: '', scan: null, pick: 0, busy: false, error: '', unreadable: false }
+    web.value = emptyWeb()
     mode.value = 'search'
   } catch (e) {
     if (e.message === 'scan_expired') web.value.scan = null
@@ -550,6 +579,24 @@ async function confirmWebsite() {
     emit('toast', web.value.error, 'bad')
   } finally {
     web.value.busy = false
+  }
+}
+
+async function useExisting(m) {
+  await select({ id: m.id, name: m.name, prayerUrl: m.prayerUrl })
+  web.value = emptyWeb()
+  mode.value = 'search'
+}
+
+function readAnyway() {
+  const d = web.value.pendingScan
+  web.value.existing = []
+  web.value.pendingScan = null
+  if (d) {
+    web.value.scan = d
+    web.value.pick = d.readings[0].index
+  } else {
+    scanWebsite(true)
   }
 }
 
